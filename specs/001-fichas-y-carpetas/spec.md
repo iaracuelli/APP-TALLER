@@ -1,90 +1,301 @@
 # Spec 001 · Fichas de prendas y carpetas
 
-> Estado: BORRADOR. Describe el qué y el porqué; no nombra tecnología (eso va en `plan.md`).
+> Estado: APROBADA. Describe el qué y el porqué; no nombra tecnología (eso va en `plan.md`).
 
 ## Contexto y objetivo
-En el taller se trabaja con una marca propia y con marcas de terceros. Hoy los modelos, sus detalles y sus fotos están anotados en papeles, y encontrar cómo va una prenda lleva tiempo. Esta spec cubre la base de la app: organizar las prendas en marcas y carpetas, y guardar de cada una una **ficha técnica** con fotos, para consultarla cuando haga falta.
+En el taller se trabaja con una marca propia y con marcas de terceros. Hoy los modelos, sus detalles y sus fotos están anotados en papeles, y encontrar cómo va una prenda lleva tiempo. Esta spec cubre la base de la app: organizar las prendas en marcas y carpetas, guardar de cada una una **ficha técnica** con fotos, y armar **conjuntos** que enlazan prendas ya cargadas, para consultar todo cuando haga falta. Toda prenda tiene un tipo: `prenda` (la ficha técnica normal) o `conjunto` (una prenda que enlaza otras prendas como piezas).
 
 ## Usuarios / actores
 - **Usuaria del taller:** quien carga y consulta fichas, desde un celular Android, dentro del taller.
-- Son dos personas (Iara y su mamá), con el mismo nivel de acceso.
+- Son las dos personas del taller, con el mismo nivel de acceso.
+- Esta spec asume un solo dispositivo a la vez: no contempla que dos personas editen la misma ficha al mismo tiempo. El uso compartido entre dos celulares se trata en la spec 005.
 
 ## Historias de usuario
 - Como usuaria, quiero ordenar las prendas en carpetas por marca y por tipo, para encontrarlas sin buscar a mano.
 - Como usuaria, quiero sacar una foto de una prenda y guardarla con su nombre y detalles, para consultarla después.
+- Como usuaria, quiero que las fotos ocupen poco, para que la app siga rápida y no llene la memoria del celular.
 - Como usuaria, quiero anotar los colores o estampas de un mismo modelo, para no repetir la ficha completa.
-- Como usuaria, quiero que la app me avise antes de borrar algo, para no perder trabajo por error.
+- Como usuaria, quiero corregir o borrar una foto o una variante sin rehacer la ficha entera, para arreglar un error rápido.
+- Como usuaria, quiero armar conjuntos con prendas de cualquier marca sin copiarlas, para ver la combinación completa sin cargar todo de nuevo.
+- Como usuaria, quiero archivar un conjunto que ya no uso sin perder sus piezas, para despejar la vista sin borrar nada.
+- Como usuaria, quiero que la app me avise antes de borrar algo y me diga cuánto se va a borrar, para no perder trabajo por error.
+- Como usuaria, quiero ver una foto a pantalla completa y poder ampliarla con dos dedos, para revisar el detalle de una prenda sin acercar el celular a la cara.
+- Como usuaria, quiero pasar de una foto a otra sin cerrar la vista, para comparar las fotos de una misma prenda.
 
 ## Requisitos funcionales (EARS)
+Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara cuando pasa algo), **estado** (vale mientras dura una condición), **error** (situación no deseada) u **opcional** (función que puede no estar).
+
 **Marcas**
-- RF-1: EL SISTEMA permitirá registrar una marca con nombre y tipo (propia o de terceros).
-- RF-2: SI el usuario intenta crear una marca con un nombre que ya existe, ENTONCES EL SISTEMA rechazará la operación e informará que ya existe.
+- RF-1 (ubicuo): EL SISTEMA permitirá registrar una marca con nombre y tipo (propia o de terceros); el tipo se elige al crear la marca y no se cambia después.
+- RF-2 (error): SI el usuario intenta crear o renombrar una marca con un nombre vacío o con solo espacios, ENTONCES EL SISTEMA rechazará la operación e informará que el nombre es obligatorio.
+- RF-3 (error): SI el usuario intenta crear o renombrar una marca con un nombre que ya existe, ENTONCES EL SISTEMA rechazará la operación e informará que ya existe una marca con ese nombre.
+- RF-4 (evento): CUANDO el usuario pida eliminar una marca, EL SISTEMA pedirá confirmación; si la marca tiene contenido, informará cuántas carpetas (contando todas las subcarpetas en todos los niveles), cuántas prendas (incluidos los conjuntos), cuántas variantes y cuántas fotos se eliminarán, y solo la eliminará junto con todo su contenido cuando el usuario confirme; las prendas que sean piezas se quitan de sus conjuntos según RF-49.
 
 **Carpetas**
-- RF-3: CUANDO el usuario cree una carpeta, EL SISTEMA la ubicará dentro de la marca o de la carpeta que elija.
-- RF-4: EL SISTEMA permitirá anidar carpetas sin límite de profundidad.
-- RF-5: CUANDO el usuario abra una carpeta, EL SISTEMA mostrará sus subcarpetas, sus prendas y la ruta completa (marca > carpeta > subcarpeta).
-- RF-6: SI el usuario crea una carpeta con el mismo nombre que otra dentro del mismo lugar, ENTONCES EL SISTEMA rechazará la operación.
-- RF-7: CUANDO el usuario renombre una carpeta, EL SISTEMA conservará todo su contenido.
-- RF-8: CUANDO el usuario mueva una carpeta a otro lugar, EL SISTEMA moverá también sus subcarpetas y prendas.
-- RF-9: SI el usuario intenta mover una carpeta dentro de sí misma o de una de sus subcarpetas, ENTONCES EL SISTEMA rechazará la operación.
-- RF-10: SI el usuario intenta eliminar una carpeta que tiene contenido, ENTONCES EL SISTEMA pedirá confirmación e informará cuántas subcarpetas y prendas se eliminarán.
+- RF-5 (evento): CUANDO el usuario cree una carpeta, EL SISTEMA la ubicará dentro de la marca o de la carpeta que elija.
+- RF-6 (ubicuo): EL SISTEMA permitirá anidar carpetas sin límite de profundidad.
+- RF-7 (evento): CUANDO el usuario abra una carpeta, EL SISTEMA mostrará sus subcarpetas, sus prendas y la ruta completa separada por ">" (marca > carpeta > subcarpeta).
+- RF-8 (error): SI el usuario intenta crear o renombrar una carpeta con un nombre vacío o con solo espacios, ENTONCES EL SISTEMA rechazará la operación e informará que el nombre es obligatorio.
+- RF-9 (error): SI el usuario intenta crear o renombrar una carpeta con el mismo nombre que otra dentro del mismo lugar, ENTONCES EL SISTEMA rechazará la operación e informará que ya existe una carpeta con ese nombre.
+- RF-10 (evento): CUANDO el usuario renombre una carpeta, EL SISTEMA conservará todo su contenido.
+- RF-11 (evento): CUANDO el usuario mueva una carpeta a otro lugar, EL SISTEMA moverá también sus subcarpetas y prendas; las prendas movidas conservan su ficha, sus fotos, sus variantes y sus vínculos con conjuntos.
+- RF-12 (error): SI el usuario intenta mover una carpeta dentro de sí misma o de una de sus subcarpetas, ENTONCES EL SISTEMA rechazará la operación e informará que no es posible.
+- RF-13 (error): SI el usuario intenta mover una carpeta a un lugar donde ya existe otra carpeta con ese nombre, ENTONCES EL SISTEMA rechazará la operación e informará que el destino ya tiene una carpeta con ese nombre.
+- RF-14 (evento): CUANDO el usuario pida eliminar una carpeta, EL SISTEMA pedirá confirmación aunque la carpeta esté vacía; si tiene contenido, informará cuántas subcarpetas (en todos los niveles), cuántas prendas (incluidos los conjuntos), cuántas variantes y cuántas fotos se eliminarán, y solo la eliminará cuando el usuario confirme; las prendas que sean piezas se quitan de sus conjuntos según RF-49.
 
 **Prendas y fichas**
-- RF-11: CUANDO el usuario cree una prenda, EL SISTEMA exigirá nombre y carpeta, y permitirá completar descripción, tela y talles.
-- RF-12: EL SISTEMA permitirá escribir la descripción como texto libre, sin campos obligatorios para medidas, breteles, elásticos u otros detalles.
-- RF-13: EL SISTEMA permitirá asociar una o más fotos a una prenda.
-- RF-14: CUANDO el usuario agregue una foto desde un celular, EL SISTEMA le permitirá tomarla en ese momento con la cámara o elegirla de la galería.
-- RF-15: SI el archivo elegido no es una imagen, ENTONCES EL SISTEMA lo rechazará e informará el motivo.
-- RF-16: EL SISTEMA permitirá registrar variantes de una prenda (color o estampa), cada una con nombre y foto opcional.
-- RF-17: CUANDO el usuario abra una prenda, EL SISTEMA mostrará su ficha completa: fotos, descripción, tela, talles y variantes.
-- RF-18: CUANDO el usuario edite una ficha, EL SISTEMA guardará los cambios y conservará los datos que no modificó.
-- RF-19: CUANDO el usuario mueva una prenda a otra carpeta, EL SISTEMA la mostrará en la nueva carpeta y dejará de mostrarla en la anterior.
-- RF-20: CUANDO el usuario elimine una prenda, EL SISTEMA pedirá confirmación y, al confirmar, eliminará su ficha, sus variantes y sus fotos.
+- RF-15 (evento): CUANDO el usuario cree una prenda de tipo prenda, EL SISTEMA exigirá nombre y carpeta, y permitirá completar descripción, tela y talles.
+- RF-16 (error): SI el usuario intenta crear o renombrar una prenda con un nombre vacío o con solo espacios, ENTONCES EL SISTEMA rechazará la operación e informará que el nombre es obligatorio.
+- RF-17 (ubicuo): EL SISTEMA permitirá escribir la descripción como texto libre, sin campos obligatorios para medidas, breteles, elásticos u otros detalles.
+- RF-18 (ubicuo): EL SISTEMA permitirá asociar hasta cinco fotos a una prenda; las fotos de las variantes no cuentan para ese máximo.
+- RF-19 (error): SI el usuario intenta agregar una sexta foto a una prenda, ENTONCES EL SISTEMA rechazará la operación e informará que el máximo es cinco.
+- RF-20 (evento): CUANDO el usuario agregue una foto a una prenda o a una variante, EL SISTEMA la comprimirá para que su lado mayor quede de hasta 1600 píxeles, sin agrandar las imágenes menores, y guardará solo la versión comprimida; el archivo original del celular no se modifica ni se borra. La compresión cubre el tamaño del archivo: no hay un máximo de peso aparte.
+- RF-21 (evento): CUANDO el usuario agregue una foto desde un celular, EL SISTEMA le permitirá tomarla en ese momento con la cámara o elegirla de la galería.
+- RF-22 (error): SI el archivo elegido no es una imagen, ENTONCES EL SISTEMA lo rechazará e informará el motivo.
+- RF-23 (error): SI la subida de una foto falla o se corta antes de terminar, ENTONCES EL SISTEMA no guardará una foto parcial, informará el motivo del fallo y permitirá reintentar la subida.
+- RF-24 (evento): CUANDO el usuario pida eliminar una foto individual de una prenda o de una variante, EL SISTEMA pedirá confirmación y, al confirmar, la eliminará; si la foto era de la prenda, liberará un lugar del cupo de cinco, y si era de una variante, la variante quedará sin foto y el cupo de la prenda no cambiará.
+- RF-25 (evento): CUANDO el usuario reemplace una foto individual de una prenda o de una variante, EL SISTEMA guardará la nueva en su lugar, con la misma compresión; en la prenda el total de fotos no cambia y no suma al máximo de cinco, y en una variante tampoco cambia el cupo de la prenda.
+- RF-26 (ubicuo): EL SISTEMA permitirá registrar variantes de una prenda de tipo prenda (color o estampa), cada una con nombre y foto opcional.
+- RF-27 (error): SI el usuario intenta crear o renombrar una variante con un nombre vacío o con solo espacios, ENTONCES EL SISTEMA rechazará la operación e informará que el nombre es obligatorio.
+- RF-28 (error): SI el usuario intenta crear o renombrar una variante con un nombre que ya usa otra variante de la misma prenda, ENTONCES EL SISTEMA rechazará la operación e informará que esa prenda ya tiene una variante con ese nombre.
+- RF-29 (evento): CUANDO el usuario edite una variante, EL SISTEMA permitirá cambiarle el nombre y la foto, y conservará lo que no modificó.
+- RF-30 (evento): CUANDO el usuario pida eliminar una variante, EL SISTEMA pedirá confirmación y, al confirmar, eliminará la variante y su foto si tenía.
+- RF-31 (evento): CUANDO el usuario abra una prenda de tipo prenda, EL SISTEMA mostrará su ficha completa: fotos, descripción, tela, talles y variantes.
+- RF-32 (evento): CUANDO el usuario edite la ficha de una prenda de tipo prenda, EL SISTEMA guardará los cambios y conservará los datos que no modificó; los campos editables son nombre, descripción, tela, talles, fotos y variantes.
+- RF-33 (evento): CUANDO el usuario vacíe un campo opcional de la ficha de una prenda de tipo prenda (descripción, tela, talles o la foto de una variante), EL SISTEMA lo guardará vacío y no borrará la prenda ni cambiará el resto.
+- RF-34 (evento): CUANDO el usuario mueva una prenda a otra carpeta, EL SISTEMA la mostrará en la nueva carpeta, dejará de mostrarla en la anterior y conservará su ficha, sus fotos, sus variantes (si las tiene) y sus vínculos con conjuntos; esta regla vale también para un conjunto, que conserva sus piezas.
+- RF-35 (evento): CUANDO el usuario pida eliminar una prenda de tipo prenda, EL SISTEMA pedirá confirmación e informará cuántas variantes y cuántas fotos (incluidas las de las variantes) se eliminarán; al confirmar, eliminará su ficha, sus variantes y sus fotos, y si la prenda es pieza de conjuntos la quitará de todos ellos, que seguirán existiendo; si algún conjunto se queda sin piezas, se avisará (RF-48).
 
-**Conjuntos, archivo y nombres**
-- RF-21: EL SISTEMA permitirá crear un conjunto como una ficha propia que enlaza a otras prendas (sus piezas), sin copiarlas.
-- RF-22: CUANDO el usuario abra una prenda que forma parte de un conjunto, EL SISTEMA mostrará a qué conjuntos pertenece; y al abrir un conjunto, mostrará sus piezas.
-- RF-23: CUANDO el usuario archive una prenda, EL SISTEMA la ocultará de las listas y la conservará, y permitirá verla y desarchivarla después.
-- RF-24: EL SISTEMA permitirá cambiar el nombre de una marca o de una carpeta en cualquier momento.
-- RF-25: EL SISTEMA registrará los talles como números enteros positivos y los mostrará de menor a mayor.
+**Estados vacíos**
+- RF-36 (evento): CUANDO el usuario abra una marca sin carpetas, una carpeta sin subcarpetas ni prendas o una prenda sin fotos, EL SISTEMA mostrará un texto en español que lo indique; la prenda sin fotos se mostrará sin imagen o con un placeholder.
+
+**Conjuntos**
+- RF-37 (ubicuo): EL SISTEMA tratará un conjunto como una prenda de tipo `conjunto`: vivirá en una carpeta y tendrá nombre, fotos y descripción, y enlazará prendas ya existentes como piezas, sin copiarlas. Se le aplican las reglas de nombre de una prenda (RF-16, RF-53 a RF-57) y las de sus fotos (RF-18 a RF-25); su ficha se edita según RF-46, se mueve según RF-34, se archiva según RF-50 y se elimina según RF-47.
+- RF-38 (ubicuo): EL SISTEMA no permitirá talles, stock ni variantes en un conjunto: su ficha solo tendrá nombre, descripción y fotos, con el mismo tope de cinco (RF-18) y la misma compresión (RF-20).
+- RF-39 (evento): CUANDO el usuario cree un conjunto, EL SISTEMA exigirá nombre, carpeta y al menos una pieza; después el conjunto podrá quedar sin piezas si estas se eliminan (RF-48).
+- RF-40 (ubicuo): EL SISTEMA permitirá que un conjunto enlace piezas de cualquier marca, propia o de terceros.
+- RF-41 (ubicuo): EL SISTEMA permitirá que una misma prenda pertenezca a varios conjuntos a la vez.
+- RF-42 (error): SI el usuario intenta agregar un conjunto como pieza de otro conjunto, ENTONCES EL SISTEMA rechazará la operación e informará que un conjunto no puede contener otro conjunto.
+- RF-43 (error): SI el usuario intenta agregar a un conjunto una prenda archivada, ENTONCES EL SISTEMA rechazará la operación e informará que primero debe desarchivarla.
+- RF-44 (evento): CUANDO el usuario abra una prenda que forma parte de conjuntos, EL SISTEMA mostrará a qué conjuntos pertenece.
+- RF-45 (evento): CUANDO el usuario abra un conjunto, EL SISTEMA mostrará su ficha (nombre, fotos y descripción) y sus piezas con su foto.
+- RF-46 (evento): CUANDO el usuario edite la ficha de un conjunto, EL SISTEMA permitirá cambiar su nombre, su descripción y sus fotos, conservará las piezas y lo que no modificó, y no ofrecerá talles, stock ni variantes (RF-38).
+- RF-47 (evento): CUANDO el usuario pida eliminar un conjunto, EL SISTEMA pedirá confirmación y, al confirmar, eliminará solo su ficha y sus enlaces, sin eliminar las prendas que lo componían.
+- RF-48 (evento): CUANDO un conjunto quede sin piezas, EL SISTEMA avisará que está vacío y lo conservará hasta que el usuario decida eliminarlo.
+- RF-49 (evento): CUANDO el usuario confirme eliminar una marca o una carpeta con prendas que son piezas de conjuntos, EL SISTEMA las quitará de todos sus conjuntos, que seguirán existiendo; si algún conjunto queda sin piezas, avisará que quedó vacío (RF-48).
+
+**Archivo**
+- RF-50 (evento): CUANDO el usuario archive una prenda, EL SISTEMA la ocultará de las listas de prendas de las carpetas y la conservará; la prenda se verá en una vista de archivadas, desde donde se puede abrir y desarchivar. Esta regla vale también para un conjunto: se archiva y se desarchiva igual, sin archivar sus piezas ni verse afectado si una pieza se archiva. La búsqueda y los filtros sobre las archivadas son de la spec 003.
+- RF-51 (ubicuo): EL SISTEMA permitirá archivar solo prendas (incluidos los conjuntos); las marcas y las carpetas no se archivan.
+- RF-52 (evento): CUANDO el usuario abra un conjunto con una pieza archivada, EL SISTEMA mostrará esa pieza marcada como archivada, en su lugar.
+
+**Nombres y talles**
+- RF-53 (ubicuo): EL SISTEMA permitirá cambiar el nombre de una marca, una carpeta, una prenda (incluido un conjunto) o una variante en cualquier momento, respetando las reglas de nombre y de unicidad de cada caso.
+- RF-54 (ubicuo): EL SISTEMA recortará los espacios al inicio y al final de todo nombre (marca, carpeta, prenda y variante) antes de guardarlo y de compararlo.
+- RF-55 (ubicuo): EL SISTEMA comparará los nombres sin distinguir mayúsculas de minúsculas y considerará significativas las tildes: "vestidos" y "Vestidos" son el mismo nombre, y "Bebé" y "Bebe" son distintos. Esta comparación se usa en los controles de nombre repetido de marca, de carpeta del mismo lugar y de variante de la misma prenda; en las prendas no se controlan nombres repetidos.
+- RF-56 (ubicuo): EL SISTEMA aceptará nombres de hasta 80 caracteres, con tildes, ñ y símbolos, y los guardará y mostrará tal cual se escribieron.
+- RF-57 (error): SI un nombre supera los 80 caracteres, ENTONCES EL SISTEMA rechazará la operación e informará que el máximo es 80 caracteres.
+- RF-58 (ubicuo): EL SISTEMA registrará los talles de una prenda de tipo prenda como números enteros positivos, opcionales y sin repetir, y los mostrará de menor a mayor; los talles son de la prenda y no de la variante, un conjunto no tiene talles y las cantidades por variante y talle son de la spec 002.
+
+**Autoría y cambios**
+- RF-59 (ubicuo): EL SISTEMA no registrará ni mostrará quién creó o editó una marca, una carpeta, una prenda o una variante, y no mantendrá un historial de cambios.
+
+**Visor de fotos**
+- RF-60 (evento): CUANDO el usuario toque una foto de una prenda (incluido un conjunto) o la foto de una variante, EL SISTEMA abrirá un visor a pantalla completa con esa foto, mostrando la versión guardada de hasta 1600 píxeles (RF-20) y no su miniatura.
+- RF-61 (evento): CUANDO el visor esté abierto, EL SISTEMA mostrará un botón «Cerrar» que, al tocarlo, cerrará el visor y devolverá al usuario a la ficha desde la que lo abrió.
+- RF-62 (estado): MIENTRAS el visor muestra una foto de una prenda o de un conjunto que tiene más de una foto, EL SISTEMA ofrecerá pasar a la foto anterior y a la siguiente en el mismo orden en que se muestran en la ficha, y al usarlos mostrará esa foto sin cerrar el visor.
+- RF-63 (evento): CUANDO el usuario amplíe o reduzca la foto con dos dedos en el celular, EL SISTEMA respetará esa ampliación dentro del visor, sin cerrarlo y sin cambiar de foto.
 
 ## Requisitos no funcionales
-- RNF-1: EL SISTEMA se podrá usar con comodidad en la pantalla de un celular Android, sin necesidad de ampliar ni desplazarse de costado.
-- RNF-2: EL SISTEMA mostrará el contenido de una carpeta en menos de 3 segundos con 500 prendas y conexión normal (valor propuesto, a validar).
-- RNF-3: EL SISTEMA no perderá datos ya guardados cuando se actualice la aplicación.
+- RNF-1: EL SISTEMA se podrá usar con comodidad en la pantalla de un celular Android de 390 píxeles de ancho, sin necesidad de ampliar ni de desplazarse de costado, con botones de al menos 44 píxeles.
+- RNF-2: EL SISTEMA mostrará una carpeta con 500 prendas con fotos, incluidas las primeras 10 miniaturas, en 3 segundos o menos, medido en el Android real del taller con la conexión Wi-Fi del local y con los datos ya cargados.
+- RNF-3: EL SISTEMA no perderá datos ya guardados cuando se actualice la aplicación; se prueba actualizando con marcas, carpetas, prendas, fotos y conjuntos ya cargados, y verificando que todo sigue igual.
 - RNF-4: Todos los textos de la interfaz estarán en español.
 
 ## Casos límite
-- Nombre vacío o con solo espacios (marca, carpeta, prenda, variante).
-- Nombres muy largos, con tildes, ñ o símbolos.
-- Carpeta vacía y marca sin carpetas.
+- Nombre vacío o con solo espacios en una marca, una carpeta, una prenda o una variante.
+- Nombre con espacios al inicio o al final: se guarda recortado; si al recortarlo queda vacío, se rechaza.
+- Nombre de exactamente 80 caracteres (se acepta) y de 81 (se rechaza).
+- Nombres con tildes, ñ y símbolos (por ejemplo, "Ñandú Béis 100 %"): se guardan y se muestran tal cual.
+- Nombres que difieren solo en mayúsculas ("Vestidos" y "vestidos"): se consideran repetidos en marca, carpeta del mismo lugar y variante de la misma prenda; "Bebé" y "Bebe" son distintos; dos prendas pueden llamarse igual, incluso en la misma carpeta.
+- Marca sin carpetas; carpeta vacía; prenda sin fotos.
 - Mover una carpeta a su propia subcarpeta (ciclo).
+- Mover una carpeta a un lugar que ya tiene otra carpeta con el mismo nombre.
+- Árbol de 10 a 20 niveles de profundidad.
 - Eliminar una carpeta con muchas subcarpetas y prendas.
-- Foto muy pesada o que falla a mitad de la subida por mala conexión.
-- Dos personas editando la misma ficha a la vez.
-- Prenda sin ninguna foto.
+- Eliminar una marca con muchas carpetas y prendas: el conteo suma todas las subcarpetas de todos los niveles.
+- Eliminar una marca vacía o una carpeta vacía: también pide confirmación.
+- Eliminar una marca o una carpeta con prendas que son piezas de conjuntos, incluido el caso de dejar conjuntos vacíos.
+- Intento de agregar una sexta foto a una prenda, incluido un conjunto.
+- Foto con lado mayor menor a 1600 píxeles (no se agranda) y mayor a 1600 (se reduce).
+- Foto que falla o se corta a mitad de la subida por mala conexión.
+- Archivo elegido que no es una imagen.
+- Eliminar o reemplazar la única foto de una variante: la variante queda sin foto y el cupo de la prenda no cambia.
+- Reemplazar una foto de una prenda que ya tiene cinco.
+- Variante sin foto; renombrar una variante con el nombre de otra de la misma prenda.
+- Prenda sin talles; talles cargados desordenados o repetidos.
+- Conjunto con una sola pieza.
+- Crear un conjunto sin piezas (se rechaza); quitarle la última pieza (se conserva con aviso).
+- Conjunto con piezas de marcas distintas.
+- Prenda que pertenece a dos conjuntos.
+- Intento de agregar un conjunto como pieza de otro conjunto.
+- Intento de cargar un talle, un stock o una variante en un conjunto.
+- Eliminar una prenda que es pieza de uno o de varios conjuntos, incluido el caso de dejarlos vacíos.
+- Archivar una prenda que es pieza de un conjunto, e intentar agregarla después a un conjunto nuevo.
+- Archivar un conjunto: se oculta de la carpeta, se ve en archivadas y sus piezas no se archivan.
+- Eliminar un conjunto que tiene piezas.
+- Vaciar un campo opcional de la ficha (descripción, tela o talles).
+- Prenda con una sola foto: el visor se abre a pantalla completa y no ofrece anterior ni siguiente.
+- Prenda o conjunto con varias fotos: anterior y siguiente cambian la foto sin cerrar el visor.
+- Foto de una variante: se abre en el visor y, como es una sola, no hay anterior ni siguiente.
+- Foto vertical y foto horizontal en el visor: cada una se ve completa a pantalla completa, sin recortes.
+- Ampliar con dos dedos y volver al tamaño normal, y cerrar el visor después del zoom: la ficha sigue mostrándose como estaba.
+- Foto de un conjunto abierta desde su ficha: el visor muestra la versión guardada de hasta 1600 píxeles, igual que en una prenda.
 
 ## Fuera de alcance
-- Cantidades de stock por talle y variante (spec 002).
+- Cantidades de stock por variante y talle (spec 002).
 - Búsqueda y filtros (spec 003).
 - Lista de insumos y notas con fotos (spec 004).
-- Instalación como app, uso compartido entre dos celulares y publicación en internet (spec 005).
-- Uso sin conexión a internet, historial de cambios y exportación a PDF.
+- Instalación como app, uso compartido entre dos celulares y edición simultánea de la misma ficha por dos personas (spec 005); esta spec asume un solo dispositivo a la vez.
+- Publicación en internet, uso sin conexión, inicio de sesión, historial de cambios y exportación a PDF.
+- Papelera: eliminar es definitivo y archivar solo existe para prendas (incluidos los conjuntos); las marcas y las carpetas no se archivan.
 
 ## Criterios de finalización
-- [ ] Cada RF se puede probar con al menos un test o una prueba manual descripta.
-- [ ] Se puede crear una marca, tres niveles de carpetas y una prenda con dos fotos y dos variantes.
-- [ ] Mover o eliminar una carpeta con contenido nunca deja prendas huérfanas ni pierde datos sin confirmación.
-- [ ] Todos los casos límite listados tienen un comportamiento definido.
-- [ ] Probado en un celular Android real.
-- [ ] No hay dudas abiertas sin resolver.
+- [x] Se puede crear una marca, bajar tres niveles de carpetas y cargar una prenda con cinco fotos y dos variantes.
+- [x] Se puede crear un conjunto como prenda de tipo conjunto en una carpeta, con nombre, fotos y descripción, y sin talles, stock ni variantes.
+- [x] Crear un conjunto sin piezas se rechaza; con una pieza se crea, y al quitarle la última se conserva con aviso de conjunto vacío.
+- [x] Se puede editar, mover y archivar un conjunto como una prenda, y sus piezas no se modifican.
+- [x] Se puede armar un conjunto con piezas de dos marcas distintas, y una misma prenda aparece en dos conjuntos.
+- [x] El intento de agregar una sexta foto se rechaza con un mensaje que indica que el máximo es cinco, también en un conjunto.
+- [x] Una foto subida queda con un lado mayor de hasta 1600 píxeles, una foto menor no se agranda y el archivo original del celular sigue intacto.
+- [x] Una subida cortada no deja ninguna foto parcial y se puede reintentar.
+- [x] Eliminar y reemplazar una foto individual funcionan con confirmación; eliminar la foto de una variante la deja sin foto y no libera cupo de la prenda.
+- [x] Los nombres vacíos se rechazan con el mensaje de que el nombre es obligatorio en marca, carpeta, prenda y variante.
+- [x] Un nombre de 81 caracteres se rechaza con el máximo de 80, y "Ñandú Béis 100 %" se guarda y se muestra igual.
+- [x] Un nombre con espacios al inicio o al final se guarda recortado, y "vestidos" se rechaza como repetido de "Vestidos" en marca, carpeta y variante; "Bebé" y "Bebe" se aceptan.
+- [x] Crear o renombrar con un nombre repetido se rechaza en marca, en carpeta del mismo lugar y en variante de la misma prenda.
+- [x] Mover una carpeta a un destino con una carpeta homónima se rechaza, igual que moverla dentro de sí misma.
+- [x] Un árbol de 10 a 20 niveles se navega completa y el conteo al borrar incluye todas las subcarpetas.
+- [x] Eliminar una marca o una carpeta vacía pide confirmación; con contenido informa carpetas, prendas, variantes y fotos antes de borrar.
+- [x] Eliminar una marca o una carpeta que contiene piezas las quita de sus conjuntos y avisa si alguno queda vacío.
+- [x] La confirmación de borrar una prenda informa cuántas variantes y cuántas fotos (incluidas las de las variantes) se eliminan.
+- [x] Eliminar una prenda que es pieza la quita de todos sus conjuntos; el conjunto sigue existiendo y avisa si queda vacío.
+- [x] Eliminar un conjunto no elimina ninguna de sus piezas.
+- [x] Intentar anidar un conjunto dentro de otro se rechaza, y una pieza archivada se ve marcada y no se puede agregar a un conjunto nuevo.
+- [x] Archivar una prenda la oculta de la lista de su carpeta, se ve en la vista de archivadas y se puede desarchivar; un conjunto con una pieza archivada la sigue mostrando marcada.
+- [x] Mover una prenda o una carpeta conserva fichas, fotos, variantes y vínculos con conjuntos.
+- [x] Renombrar marca, carpeta, prenda y variante funciona, y vaciar un campo opcional no borra la prenda.
+- [x] Los talles se muestran de menor a mayor, sin repetir, y no dependen de la variante; un conjunto no tiene talles.
+- [x] Marca sin carpetas, carpeta vacía y prenda sin fotos muestran un texto en español; la prenda sin fotos usa un placeholder.
+- [ ] Tocar una foto de una prenda (incluido un conjunto) o de una variante abre el visor a pantalla completa con la versión guardada de hasta 1600 píxeles, no la miniatura.
+- [ ] El botón «Cerrar» del visor vuelve a la ficha desde la que se abrió.
+- [ ] Con más de una foto, anterior y siguiente cambian la foto mostrada sin cerrar el visor.
+- [ ] En el celular, la foto del visor se amplía y se reduce con dos dedos, sin cerrar el visor.
+- [ ] RNF-2 medido en el Android real del taller: 500 prendas cargadas, primeras 10 miniaturas en 3 segundos o menos.
+- [x] En la vista de 390 píxeles no hay desplazamiento de costado y los botones miden al menos 44 píxeles.
+- [x] Actualizar la app con datos cargados conserva marcas, carpetas, prendas, fotos y conjuntos.
+- [x] La tabla de trazabilidad está completa: cada RF tiene su test o su prueba manual.
+- [x] No quedan dudas abiertas.
+- [ ] RF-21 probado en el Android real: al agregar una foto se puede elegir entre cámara y galería.
 
-## Dudas abiertas
-- [NECESITA ACLARACIÓN] ¿Cuántas fotos como máximo por prenda y de qué tamaño?
-- [NECESITA ACLARACIÓN] ¿Se puede eliminar una marca que tiene carpetas y prendas?
-- [NECESITA ACLARACIÓN] ¿Hace falta saber quién hizo cada cambio?
+### Trazabilidad RF → test o prueba manual
+
+| RF | Verificación |
+| --- | --- |
+| RF-1 | Test: crear una marca propia y una de terceros. Manual: al editar, el tipo no se puede cambiar. |
+| RF-2 | Test: crear y renombrar marca con "" y con "   " → error "el nombre es obligatorio". |
+| RF-3 | Test: crear y renombrar marca con un nombre existente, incluso con otra combinación de mayúsculas → error "ya existe una marca con ese nombre". |
+| RF-4 | Test: borrar marca vacía pide confirmación; borrar marca con 3 niveles informa carpetas, prendas, variantes y fotos, y no borra sin confirmar; las piezas se quitan de sus conjuntos y se avisa si alguno queda vacío. |
+| RF-5 | Test: crear carpeta dentro de una marca y dentro de otra carpeta. |
+| RF-6 | Test: crear 20 niveles de carpetas y abrir el último. |
+| RF-7 | Test: abrir carpeta muestra subcarpetas, prendas y la ruta "Marca > Carpeta > Subcarpeta". Manual: revisar el texto en 390 px. |
+| RF-8 | Test: carpeta con nombre vacío o solo espacios → error "el nombre es obligatorio". |
+| RF-9 | Test: crear y renombrar carpeta con nombre repetido en el mismo lugar, incluso con otra combinación de mayúsculas → error; el mismo nombre en otra rama se acepta. |
+| RF-10 | Test: renombrar carpeta con subcarpetas y prendas y comprobar que todo sigue. |
+| RF-11 | Test: mover carpeta con subcarpetas y prendas; todo aparece en el destino y las prendas conservan ficha, fotos, variantes y vínculos con conjuntos. |
+| RF-12 | Test: mover carpeta dentro de sí misma y dentro de una subcarpeta → error. |
+| RF-13 | Test: mover carpeta a un destino que ya tiene una con ese nombre → error. |
+| RF-14 | Test: borrar carpeta vacía pide confirmación; con contenido informa subcarpetas de todos los niveles, prendas, variantes y fotos; las piezas se quitan de sus conjuntos. |
+| RF-15 | Test: crear prenda sin nombre o sin carpeta → error; con ambos se guarda con descripción, tela y talles. |
+| RF-16 | Test: prenda con nombre vacío o solo espacios → error "el nombre es obligatorio". |
+| RF-17 | Test: descripción larga con saltos de línea se guarda y se muestra completa. |
+| RF-18 | Test: cargar cinco fotos en una prenda y una en una variante; la variante no consume cupo; un conjunto acepta cinco fotos. |
+| RF-19 | Test: agregar la sexta foto a una prenda y a un conjunto → error "el máximo es cinco". |
+| RF-20 | Test: foto de 3000 px queda en 1600 px de lado mayor; foto de 800 px queda igual; el archivo del celular sigue intacto. |
+| RF-21 | Manual: en el celular, tomar una foto con la cámara y elegir otra de la galería. |
+| RF-22 | Test: subir un PDF o un .txt → error con el motivo. |
+| RF-23 | Test: cortar la subida a mitad → no queda foto y el reintento funciona. |
+| RF-24 | Test: eliminar una foto de prenda libera un lugar del cupo; eliminar la foto de una variante la deja sin foto y no libera cupo de la prenda. |
+| RF-25 | Test: reemplazar una foto de una prenda con cinco cargadas (siguen cinco) y reemplazar la foto de una variante (no suma al máximo de la prenda). |
+| RF-26 | Test: crear una variante con nombre y sin foto, y otra con foto. |
+| RF-27 | Test: variante con nombre vacío o solo espacios → error "el nombre es obligatorio". |
+| RF-28 | Test: crear y renombrar variante con un nombre ya usado en la prenda, incluso con otra combinación de mayúsculas → error; el mismo nombre en otra prenda se acepta. |
+| RF-29 | Test: renombrar una variante y cambiarle la foto sin tocar descripción ni talles. |
+| RF-30 | Test: eliminar una variante pide confirmación, borra su foto y deja las demás variantes. |
+| RF-31 | Test: abrir una prenda de tipo prenda muestra fotos, descripción, tela, talles y variantes. |
+| RF-32 | Test: editar nombre, descripción, tela, talles, fotos y variantes; lo no tocado queda igual. |
+| RF-33 | Test: vaciar descripción, tela y talles; la prenda sigue existiendo y el resto no cambia. |
+| RF-34 | Test: mover prenda con fotos, variantes y dos conjuntos; ficha y vínculos se conservan; mover un conjunto conserva sus piezas. |
+| RF-35 | Test: eliminar prenda con 2 variantes y 3 fotos (una de variante): el aviso dice 2 variantes y 3 fotos; tras confirmar no queda nada. |
+| RF-36 | Manual: marca sin carpetas, carpeta vacía y prenda sin fotos muestran texto en español; la prenda sin fotos usa placeholder. |
+| RF-37 | Test: crear un conjunto con nombre, carpeta, fotos y descripción; se guarda como prenda de tipo conjunto y enlaza piezas sin copiarlas. |
+| RF-38 | Test: la ficha de un conjunto no ofrece talles, stock ni variantes; intentar cargarle un talle o una variante se rechaza. |
+| RF-39 | Test: crear un conjunto sin piezas → error; con una pieza se crea. |
+| RF-40 | Test: conjunto con una pieza de marca propia y una de terceros. |
+| RF-41 | Test: la misma prenda aparece en dos conjuntos. |
+| RF-42 | Test: agregar un conjunto como pieza → error "un conjunto no puede contener otro conjunto". |
+| RF-43 | Test: agregar una prenda archivada a un conjunto nuevo → error; tras desarchivarla se puede. |
+| RF-44 | Test: abrir una prenda que está en dos conjuntos muestra ambos. |
+| RF-45 | Test: abrir un conjunto muestra su ficha (nombre, fotos y descripción) y sus piezas con su foto. |
+| RF-46 | Test: editar nombre, descripción y fotos de un conjunto; las piezas y lo no tocado quedan igual y no hay campos de talle ni de variante. |
+| RF-47 | Test: eliminar un conjunto y comprobar que sus prendas siguen en sus carpetas. |
+| RF-48 | Test: quitar la última pieza de un conjunto → aviso de conjunto vacío y el conjunto sigue. |
+| RF-49 | Test: eliminar una marca y una carpeta con prendas que son piezas → se quitan de sus conjuntos y se avisa si quedan vacíos. |
+| RF-50 | Test: archivar una prenda la oculta de la lista de su carpeta, se ve en la vista de archivadas y se desarchiva; archivar un conjunto no archiva sus piezas. |
+| RF-51 | Test: la interfaz no ofrece archivar en marcas ni en carpetas. |
+| RF-52 | Test: en un conjunto con una pieza archivada, la pieza se ve marcada como archivada y el conjunto la sigue mostrando. |
+| RF-53 | Test: renombrar marca, carpeta, prenda, conjunto y variante; cada cambio se guarda. |
+| RF-54 | Test: " Vestidos " se guarda como "Vestidos"; un nombre de solo espacios se rechaza en marca, carpeta, prenda y variante. |
+| RF-55 | Test: "vestidos" y "Vestidos" se rechazan como repetidos en marca, carpeta del mismo lugar y variante de la misma prenda; "Bebé" y "Bebe" se aceptan; dos prendas con el mismo nombre se aceptan. |
+| RF-56 | Test: "Ñandú Béis 100 %" se guarda y se muestra exactamente igual. |
+| RF-57 | Test: nombre de 81 caracteres → error "el máximo es 80"; el de 80 se acepta. |
+| RF-58 | Test: cargar 90, 85 y 95 → se muestran 85, 90, 95; un repetido no se duplica; sin talles la prenda se ve sin talles; un conjunto no tiene talles. |
+| RF-59 | Test: ninguna pantalla muestra autor ni historial, y no hay campo de autor en las altas. |
+| RF-60 | Manual: tocar la foto de una prenda, de un conjunto y de una variante; el visor la muestra a pantalla completa con la versión guardada de hasta 1600 px, no la miniatura. Revisar a 390 px y en el Android real. |
+| RF-61 | Manual: abrir el visor y tocar «Cerrar»; se vuelve a la ficha desde la que se abrió y sus fotos siguen igual. |
+| RF-62 | Manual: con dos o más fotos, usar anterior y siguiente y comprobar que cambia la foto sin cerrar el visor, en el orden de la ficha; con una sola foto los controles no aparecen. |
+| RF-63 | Manual: en el Android real, ampliar la foto con dos dedos y volver a reducir; el visor sigue abierto y en la misma foto. |
+| RNF-1 | Manual: probar la app en 390 px, sin desplazamiento de costado y con botones de al menos 44 px. |
+| RNF-2 | Manual: con 500 prendas con fotos, abrir una carpeta en el Android real del taller con Wi-Fi y medir las primeras 10 miniaturas en 3 segundos o menos. |
+| RNF-3 | Manual: actualizar la app con datos cargados y verificar que todo sigue. |
+| RNF-4 | Manual: recorrer las pantallas y comprobar que todos los textos están en español. |
 
 ## Decisiones tomadas
-- Una prenda está en una sola carpeta; los conjuntos enlazan a sus piezas (RF-21, RF-22).
-- Archivar (recuperable) y eliminar (definitivo) son acciones separadas; no hay papelera (RF-23, RF-20).
+- Una prenda está en una sola carpeta; los conjuntos enlazan a sus piezas, sin copiarlas, y un conjunto es una prenda de tipo `conjunto` con nombre, fotos y descripción, pero sin talles, stock ni variantes: así no se duplica nada, el stock sigue viviendo en la prenda y el conjunto se mueve, se edita y se archiva con las mismas reglas que cualquier prenda (RF-34, RF-37, RF-38, RF-44, RF-46).
+- Un conjunto se puede archivar porque es una prenda y le aplica la regla general: hacer una excepción obligaría a mantener dos formas de ocultar lo mismo. Archivar un conjunto no archiva sus piezas, y archivar una pieza no archiva el conjunto, porque el conjunto y la pieza son fichas independientes (RF-50, RF-51, RF-52).
+- Conjuntos flexibles: mínimo una pieza al crear, piezas de cualquier marca, una prenda en varios conjuntos y sin conjuntos dentro de conjuntos. Un conjunto vacío no aporta información, las piezas de otras marcas son habituales en un look, una prenda se reusa en varias combinaciones y el no anidar evita ciclos y conteos confusos (RF-39 a RF-42, RF-48).
+- Pieza eliminada: se la quita de todos sus conjuntos y el conjunto sigue existiendo, avisando si queda vacío; la decisión fue borrar la prenda, no el conjunto. Lo mismo vale cuando la pieza desaparece porque se elimina su marca o su carpeta (RF-35, RF-48, RF-49). Pieza archivada: se sigue viendo marcada dentro del conjunto, porque la combinación ya estaba cargada, pero no se puede sumar a conjuntos nuevos para no armar looks con prendas fuera de uso (RF-43, RF-52).
+- Eliminar un conjunto no elimina sus piezas: el conjunto es solo un enlace, y las prendas siguen en sus carpetas (RF-47).
+- Solo se archivan prendas; marcas y carpetas no, porque archivarlas obligaría a manejar dos formas de ocultar lo mismo y una marca o carpeta sin uso se elimina con confirmación (RF-51, RF-4, RF-14).
+- Archivar (recuperable) y eliminar (definitivo) son acciones separadas y no hay papelera (RF-35, RF-50).
+- Las archivadas se ven en una vista de archivadas, desde donde se abren y se desarchivan; buscar o filtrar dentro de esa vista queda para la spec 003 (RF-50).
+- Máximo cinco fotos por prenda, comprimidas a un lado mayor de hasta 1600 píxeles al subir y sin guardar el original: cinco alcanzan para ver el detalle, y así la app no ocupa de más ni se pone lenta (RF-18, RF-19, RF-20, RF-38). Las fotos de las variantes van aparte y no cuentan para ese tope (RF-18, RF-26).
+- El cupo de cinco es de la prenda, no de la variante: si se elimina la foto de una variante, la variante queda sin foto y la prenda no recupera un lugar; reemplazar la foto de una variante tampoco suma al máximo de la prenda, porque la variante no consume cupo (RF-24, RF-25).
+- La compresión cubre el peso del archivo, así que no hay un máximo de tamaño aparte; el original del celular no se modifica ni se borra, solo se guarda una copia comprimida (RF-20).
+- Si una subida falla o se corta, no se guarda nada parcial y se puede reintentar: media foto sería peor que ninguna (RF-23).
+- Eliminar o reemplazar una foto suelta permite corregir sin rehacer la ficha; en la prenda libera u ocupa el mismo lugar del cupo de cinco (RF-24, RF-25).
+- El visor muestra el archivo ya guardado de hasta 1600 píxeles, el mismo que aparece en la ficha, sin generar otra copia ni una miniatura nueva: alcanza para ver el detalle y no duplica fotos, que es justo lo que la compresión busca evitar (RF-60).
+- Tocar la miniatura abre el visor en vez de agrandar la tarjeta: la tira sigue chica para que la ficha cargue rápido y el detalle se ve a pantalla completa cuando la usuaria lo pide (RF-60).
+- El visor solo permite ver, pasar de foto y ampliar; no desliza, no cuenta fotos, no comparte, no descarga ni edita, porque la spec pide consultar rápido y cada acción extra suma pasos en el celular (RF-60 a RF-63).
+- Las variantes se pueden renombrar, cambiar de foto y eliminar con confirmación, y sus nombres son únicos dentro de la prenda para no confundir dos "Rojo" (RF-28, RF-29, RF-30).
+- Nombres de hasta 80 caracteres, con tildes, ñ y símbolos tal cual: 80 entra en la pantalla del celular y alcanza para una marca o un modelo, y los nombres reales llevan tildes y símbolos (RF-56, RF-57).
+- Todo nombre se guarda recortado y se compara sin distinguir mayúsculas, con las tildes significativas: " Vestidos " y "Vestidos" son el mismo nombre, y "Bebé" y "Bebe" son distintos. En las prendas no se controlan nombres repetidos, porque dos modelos distintos pueden llamarse igual y la spec nunca lo exigió; el recorte y la comparación sí les aplican (RF-54, RF-55).
+- La unicidad se controla al crear y al renombrar, y al mover una carpeta se rechaza si el destino ya tiene una con ese nombre, para no terminar con dos "Vestidos" en el mismo lugar (RF-3, RF-9, RF-13, RF-28, RF-53).
+- Renombrar incluye marca, carpeta, prenda (incluido conjunto) y variante (RF-53).
+- El tipo de marca (propia o de terceros) indica si lleva stock, se fija al crear y no se cambia después, porque cambiarlo afectaría el stock ya cargado de la spec 002; la marca propia lleva su nombre real, porque "propia/terceros" es solo un tipo (RF-1).
+- Los talles son de la prenda, no de la variante, y son opcionales, enteros positivos, sin repetir y de menor a mayor; un conjunto no tiene talles. En la práctica suelen ir de 85 a 115, pero no hay un rango fijo (RF-58).
+- Estados vacíos con un texto en español y placeholder en la prenda sin fotos: una pantalla vacía no explica nada y una ficha sin imagen parece rota (RF-36).
+- RNF-2 pasa a ser medible: 500 prendas con fotos y las primeras 10 miniaturas en 3 segundos o menos, en el Android real del taller con Wi-Fi, ya con los datos cargados. Las "primeras 10 miniaturas" fijan qué se mide, para que la prueba se pueda repetir igual (RNF-2).
+- Una persona a la vez: esta spec asume un solo dispositivo; dos personas editando la misma ficha se trata en la spec 005 (uso compartido).
+- Toda eliminación pide confirmación, incluso la de una marca o carpeta vacía, y el aviso informa carpetas de todos los niveles, prendas, variantes y fotos, para que coincida con lo que realmente desaparece (RF-4, RF-14, RF-35).
+- No se registra autoría ni historial de cambios: son dos personas con el mismo nivel de acceso y sin inicio de sesión, así que anotar quién hizo cada cosa no aportaría y sumaría pasos al uso diario (RF-59).

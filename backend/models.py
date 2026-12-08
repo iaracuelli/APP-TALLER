@@ -1,0 +1,156 @@
+"""Tablas de la base."""
+
+from sqlalchemy import Index, text
+
+from backend.db import db
+
+
+class Brand(db.Model):
+    """Marca: propia (lleva stock) o de terceros (solo ficha técnica)."""
+
+    __tablename__ = "marca"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), nullable=False)
+    name_key = db.Column(db.String(80), nullable=False, unique=True)
+    type = db.Column(db.String(20), nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "type IN ('propia', 'terceros')", name="ck_marca_type"
+        ),
+    )
+
+
+class Folder(db.Model):
+    """Carpeta dentro de una marca; `parent_id` nulo es la raíz de la marca."""
+
+    __tablename__ = "carpeta"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), nullable=False)
+    name_key = db.Column(db.String(80), nullable=False)
+    brand_id = db.Column(
+        db.Integer, db.ForeignKey("marca.id"), nullable=False, index=True
+    )
+    parent_id = db.Column(
+        db.Integer, db.ForeignKey("carpeta.id"), nullable=True, index=True
+    )
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "parent_id", "name_key", name="uq_carpeta_parent_name"
+        ),
+        # SQLite deja varios NULL en un índice único: la raíz se controla aparte.
+        Index(
+            "uq_carpeta_root_name",
+            "brand_id",
+            "name_key",
+            unique=True,
+            sqlite_where=text("parent_id IS NULL"),
+        ),
+    )
+
+
+class Garment(db.Model):
+    """Prenda (o conjunto) dentro de una carpeta; el nombre no es único (RF-55)."""
+
+    __tablename__ = "prenda"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), nullable=False)
+    name_key = db.Column(db.String(80), nullable=False)
+    kind = db.Column(db.String(20), nullable=False, default="prenda")
+    description = db.Column(db.Text, nullable=False, default="")
+    fabric = db.Column(db.Text, nullable=False, default="")
+    folder_id = db.Column(
+        db.Integer, db.ForeignKey("carpeta.id"), nullable=False, index=True
+    )
+    archived = db.Column(db.Boolean, nullable=False, default=False)
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "kind IN ('prenda', 'conjunto')", name="ck_prenda_kind"
+        ),
+    )
+
+
+class Variant(db.Model):
+    """Variante de una prenda (color o estampa); nombre único por prenda (RF-28)."""
+
+    __tablename__ = "variante"
+
+    id = db.Column(db.Integer, primary_key=True)
+    garment_id = db.Column(
+        db.Integer, db.ForeignKey("prenda.id"), nullable=False, index=True
+    )
+    name = db.Column(db.String(80), nullable=False)
+    name_key = db.Column(db.String(80), nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "garment_id", "name_key", name="uq_variante_prenda_name"
+        ),
+    )
+
+
+class Photo(db.Model):
+    """Foto de una prenda o de una variante; exactamente un dueño (RF-18)."""
+
+    __tablename__ = "foto"
+
+    id = db.Column(db.Integer, primary_key=True)
+    garment_id = db.Column(
+        db.Integer, db.ForeignKey("prenda.id"), nullable=True, index=True
+    )
+    variant_id = db.Column(
+        db.Integer, db.ForeignKey("variante.id"), nullable=True, index=True
+    )
+    filename = db.Column(db.String(255), nullable=False, unique=True)
+    position = db.Column(db.Integer, nullable=False, default=1)
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "(garment_id IS NOT NULL) <> (variant_id IS NOT NULL)",
+            name="ck_foto_un_dueno",
+        ),
+    )
+
+
+class SetPiece(db.Model):
+    """Pieza de un conjunto: enlaza una prenda sin copiarla (RF-37, RF-41)."""
+
+    __tablename__ = "pieza_conjunto"
+
+    id = db.Column(db.Integer, primary_key=True)
+    conjunto_id = db.Column(
+        db.Integer, db.ForeignKey("prenda.id"), nullable=False, index=True
+    )
+    pieza_id = db.Column(
+        db.Integer, db.ForeignKey("prenda.id"), nullable=False, index=True
+    )
+    position = db.Column(db.Integer, nullable=False, default=1)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "conjunto_id", "pieza_id", name="uq_pieza_conjunto_par"
+        ),
+    )
+
+
+class Size(db.Model):
+    """Talle de una prenda: entero positivo, único por prenda (RF-58)."""
+
+    __tablename__ = "talle"
+
+    id = db.Column(db.Integer, primary_key=True)
+    garment_id = db.Column(
+        db.Integer, db.ForeignKey("prenda.id"), nullable=False, index=True
+    )
+    value = db.Column(db.Integer, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "garment_id", "value", name="uq_talle_prenda_value"
+        ),
+    )

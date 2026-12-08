@@ -1,5 +1,9 @@
 venv/
 __pycache__/
+*.pyc
 *.db
-uploads/
 .pytest_cache/
+
+# Fotos subidas: fuera de git, se conserva solo el marcador de la carpeta.
+uploads/*
+!uploads/.gitkeep

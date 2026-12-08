@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#9A3B5A">
+  <title>App del Taller</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button type="button" id="back-button" class="icon-button" aria-label="Volver" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M15 18l-6-6 6-6"></path>
+      </svg>
+    </button>
+    <h1 id="topbar-title">Inicio</h1>
+  </header>
+
+  <main id="app" aria-live="polite"></main>
+
+  <nav class="bottom-nav" aria-label="Secciones">
+    <a href="#/" id="nav-home" class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M3 11l9-8 9 8"></path>
+        <path d="M5 10v10h14V10"></path>
+      </svg>
+      <span>Inicio</span>
+    </a>
+    <a href="#/marcas" id="nav-brands" class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0l-7.2-7.2a2 2 0 0 1-.6-1.4V4a1 1 0 0 1 1-1h8a2 2 0 0 1 1.4.6l7.4 7.4a2 2 0 0 1 0 2.4z"></path>
+        <circle cx="8" cy="8" r="1.4"></circle>
+      </svg>
+      <span>Marcas</span>
+    </a>
+  </nav>
+
+  <dialog id="brand-create-sheet" class="sheet" aria-labelledby="brand-create-title">
+    <form id="brand-create-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="brand-create-title">Nueva marca</h2>
+      <p class="hint">El nombre se puede cambiar después.</p>
+
+      <div class="field">
+        <label for="brand-create-name">Nombre</label>
+        <input id="brand-create-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <fieldset class="choices">
+        <legend>Tipo de marca</legend>
+        <label class="choice">
+          <input type="radio" name="brand-type" value="propia" checked>
+          <span><strong>Propia</strong><small>Lleva stock</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="brand-type" value="terceros">
+          <span><strong>Terceros</strong><small>Solo ficha técnica</small></span>
+        </label>
+      </fieldset>
+
+      <p id="brand-create-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Crear marca</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="brand-rename-sheet" class="sheet" aria-labelledby="brand-rename-title">
+    <form id="brand-rename-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="brand-rename-title">Renombrar marca</h2>
+
+      <div class="field">
+        <label for="brand-rename-name">Nuevo nombre</label>
+        <input id="brand-rename-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <p id="brand-rename-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="folder-create-sheet" class="sheet" aria-labelledby="folder-create-title">
+    <form id="folder-create-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="folder-create-title">Nueva carpeta</h2>
+      <p id="folder-create-context" class="hint"></p>
+
+      <div class="field">
+        <label for="folder-create-name">Nombre</label>
+        <input id="folder-create-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <p id="folder-create-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Crear carpeta</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="folder-rename-sheet" class="sheet" aria-labelledby="folder-rename-title">
+    <form id="folder-rename-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="folder-rename-title">Renombrar carpeta</h2>
+
+      <div class="field">
+        <label for="folder-rename-name">Nuevo nombre</label>
+        <input id="folder-rename-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <p id="folder-rename-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="folder-move-sheet" class="sheet" aria-labelledby="folder-move-title">
+    <form id="folder-move-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="folder-move-title">Mover carpeta</h2>
+
+      <div class="field">
+        <label for="folder-move-target">Mover a</label>
+        <select id="folder-move-target" name="parent"></select>
+      </div>
+
+      <p id="folder-move-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Mover</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="garment-create-sheet" class="sheet" aria-labelledby="garment-create-title">
+    <form id="garment-create-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="garment-create-title">Nueva prenda</h2>
+      <p id="garment-create-context" class="hint"></p>
+
+      <div class="field">
+        <label for="garment-create-name">Nombre</label>
+        <input id="garment-create-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="garment-create-description">Descripción (opcional)</label>
+        <textarea id="garment-create-description" name="description" rows="3"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="garment-create-fabric">Tela (opcional)</label>
+        <input id="garment-create-fabric" name="fabric" type="text" autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="garment-create-sizes">Talles (opcional, separados por coma)</label>
+        <input id="garment-create-sizes" name="talles" type="text" inputmode="numeric" placeholder="85, 90, 95" autocomplete="off">
+      </div>
+
+      <p id="garment-create-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Crear prenda</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="garment-edit-sheet" class="sheet" aria-labelledby="garment-edit-title">
+    <form id="garment-edit-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="garment-edit-title">Editar ficha</h2>
+
+      <div class="field">
+        <label for="garment-edit-name">Nombre</label>
+        <input id="garment-edit-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="garment-edit-description">Descripción</label>
+        <textarea id="garment-edit-description" name="description" rows="4"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="garment-edit-fabric">Tela</label>
+        <input id="garment-edit-fabric" name="fabric" type="text" autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="garment-edit-sizes">Talles (separados por coma)</label>
+        <input id="garment-edit-sizes" name="talles" type="text" inputmode="numeric" placeholder="85, 90, 95" autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="garment-edit-folder">Carpeta</label>
+        <select id="garment-edit-folder" name="folder"></select>
+      </div>
+
+      <p id="garment-edit-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Guardar cambios</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="variant-create-sheet" class="sheet" aria-labelledby="variant-create-title">
+    <form id="variant-create-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="variant-create-title">Nueva variante</h2>
+
+      <div class="field">
+        <label for="variant-create-name">Nombre</label>
+        <input id="variant-create-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <input id="variant-create-photo" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
+      <button type="button" id="variant-create-photo-pick" class="add-button">Agregar foto (opcional)</button>
+      <p id="variant-create-photo-chosen" class="hint" hidden></p>
+
+      <p id="variant-create-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Agregar variante</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="variant-edit-sheet" class="sheet" aria-labelledby="variant-edit-title">
+    <form id="variant-edit-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="variant-edit-title">Editar variante</h2>
+
+      <div class="field">
+        <label for="variant-edit-name">Nombre</label>
+        <input id="variant-edit-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <input id="variant-edit-photo" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
+      <button type="button" id="variant-edit-photo-pick" class="add-button">Cambiar foto (opcional)</button>
+      <p id="variant-edit-photo-chosen" class="hint" hidden></p>
+
+      <p id="variant-edit-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="set-create-sheet" class="sheet" aria-labelledby="set-create-title">
+    <form id="set-create-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="set-create-title">Nuevo conjunto</h2>
+      <p class="hint">Enlaza prendas de cualquier marca. No lleva talles, stock ni variantes.</p>
+
+      <div class="field">
+        <label for="set-create-name">Nombre</label>
+        <input id="set-create-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="set-create-description">Descripción (opcional)</label>
+        <textarea id="set-create-description" name="description" rows="3"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="set-create-folder">Carpeta</label>
+        <select id="set-create-folder" name="folder"></select>
+      </div>
+
+      <div class="field">
+        <span class="section-label">Piezas</span>
+        <div id="set-create-pieces" class="pick-list" role="group" aria-label="Piezas del conjunto"></div>
+      </div>
+
+      <input id="set-create-photos" class="file-input" type="file" accept="image/*" multiple aria-hidden="true" tabindex="-1">
+      <button type="button" id="set-create-photos-pick" class="add-button">Agregar fotos (opcional)</button>
+      <p id="set-create-photos-chosen" class="hint" hidden></p>
+
+      <p id="set-create-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Crear conjunto</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="set-edit-sheet" class="sheet" aria-labelledby="set-edit-title">
+    <form id="set-edit-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="set-edit-title">Editar conjunto</h2>
+
+      <div class="field">
+        <label for="set-edit-name">Nombre</label>
+        <input id="set-edit-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="set-edit-description">Descripción</label>
+        <textarea id="set-edit-description" name="description" rows="4"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="set-edit-folder">Carpeta</label>
+        <select id="set-edit-folder" name="folder"></select>
+      </div>
+
+      <p id="set-edit-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Guardar cambios</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="set-piece-sheet" class="sheet" aria-labelledby="set-piece-title">
+    <form id="set-piece-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="set-piece-title">Agregar pieza</h2>
+      <p id="set-piece-context" class="hint"></p>
+
+      <div class="field">
+        <label for="set-piece-select">Prenda</label>
+        <select id="set-piece-select" name="piece"></select>
+      </div>
+
+      <p id="set-piece-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Agregar pieza</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="actions-sheet" class="sheet" aria-labelledby="actions-title">
+    <div class="sheet-body">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="actions-title">Acciones</h2>
+      <div id="actions-list" class="actions-list"></div>
+      <button type="button" class="secondary" data-close>Cancelar</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Eliminar</h2>
+    <p id="confirm-text"></p>
+    <p id="confirm-error" class="error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" data-close>Cancelar</button>
+      <button type="button" id="confirm-accept" class="danger">Eliminar</button>
+    </div>
+  </dialog>
+
+  <dialog id="photo-viewer" class="viewer" aria-label="Visor de fotos">
+    <div class="viewer-bar">
+      <button type="button" id="viewer-close" class="viewer-button viewer-close" aria-label="Cerrar el visor">Cerrar</button>
+    </div>
+    <div class="viewer-photo">
+      <img id="viewer-image" class="viewer-image" alt="" draggable="false">
+    </div>
+    <button type="button" id="viewer-prev" class="viewer-button viewer-arrow viewer-prev" aria-label="Foto anterior" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M15 18l-6-6 6-6"></path>
+      </svg>
+    </button>
+    <button type="button" id="viewer-next" class="viewer-button viewer-arrow viewer-next" aria-label="Foto siguiente" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M9 18l6-6-6-6"></path>
+      </svg>
+    </button>
+  </dialog>
+
+  <input id="photo-add-input" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
+  <input id="photo-replace-input" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="/js/router.js"></script>
+</body>
+</html>

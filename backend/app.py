@@ -1,0 +1,1538 @@
+from pathlib import Path
+
+from flask import Flask, current_app, jsonify, request, send_from_directory
+from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
+
+from backend.config import FRONTEND_DIR, Config
+from backend.db import db
+from backend.models import (  # noqa: F401  (registra las tablas)
+    Brand,
+    Folder,
+    Garment,
+    Photo,
+    SetPiece,
+    Size,
+    Variant,
+)
+from backend.services import errors, images, names, photos, sets, sizes, tree
+
+BRAND_TYPES = {"propia", "terceros"}
+FOLDER_PAGE_SIZE = 24
+
+
+def _brand_json(brand: Brand) -> dict:
+    return {"id": brand.id, "name": brand.name, "type": brand.type}
+
+
+def _error_response(error: errors.Error, **extra):
+    payload = error.to_dict()
+    payload.update(extra)
+    return jsonify(payload), error.status
+
+
+def _garment_dicts(garments) -> list[dict]:
+    return [
+        {"id": garment.id, "folder_id": garment.folder_id}
+        for garment in garments
+    ]
+
+
+def _garments_in_folders(folder_ids) -> list[Garment]:
+    if not folder_ids:
+        return []
+    return Garment.query.filter(Garment.folder_id.in_(folder_ids)).all()
+
+
+def _photo_json(photo: Photo) -> dict:
+    return {
+        "id": photo.id,
+        "filename": photo.filename,
+        "position": photo.position,
+        "url": f"/uploads/{photo.filename}",
+    }
+
+
+def _garment_photos(garment_id) -> list[Photo]:
+    """Fotos de una prenda en el orden de la ficha."""
+    return (
+        Photo.query.filter_by(garment_id=garment_id)
+        .order_by(Photo.position, Photo.id)
+        .all()
+    )
+
+
+def _photos_for_garments(garment_ids) -> list[Photo]:
+    if not garment_ids:
+        return []
+    return Photo.query.filter(Photo.garment_id.in_(garment_ids)).all()
+
+
+def _garment_variants(garment_id) -> list[Variant]:
+    return Variant.query.filter_by(garment_id=garment_id).order_by(Variant.id).all()
+
+
+def _variants_for_garments(garment_ids) -> list[Variant]:
+    if not garment_ids:
+        return []
+    return Variant.query.filter(Variant.garment_id.in_(garment_ids)).all()
+
+
+def _photos_for_variants(variant_ids) -> list[Photo]:
+    if not variant_ids:
+        return []
+    return Photo.query.filter(Photo.variant_id.in_(variant_ids)).all()
+
+
+def _variant_photo_map(variant_ids) -> dict[int, Photo]:
+    """Primera foto de cada variante, en el orden de la ficha."""
+    if not variant_ids:
+        return {}
+    result = {}
+    for photo in (
+        Photo.query.filter(Photo.variant_id.in_(variant_ids))
+        .order_by(Photo.position, Photo.id)
+        .all()
+    ):
+        result.setdefault(photo.variant_id, photo)
+    return result
+
+
+def _first_garment_photo_map(garment_ids) -> dict[int, Photo]:
+    """Primera foto de cada prenda, en el orden de la ficha."""
+    if not garment_ids:
+        return {}
+    result = {}
+    for photo in (
+        Photo.query.filter(Photo.garment_id.in_(garment_ids))
+        .order_by(Photo.position, Photo.id)
+        .all()
+    ):
+        result.setdefault(photo.garment_id, photo)
+    return result
+
+
+def _garment_path(garment: Garment) -> list[str]:
+    """Ruta marca › carpeta de una prenda, útil para las piezas."""
+    folder = db.session.get(Folder, garment.folder_id)
+    if folder is None:
+        return []
+    brand = db.session.get(Brand, folder.brand_id)
+    brands = {brand.id: brand.name} if brand is not None else {}
+    folders = _brand_folders(folder.brand_id)
+    return tree.path_labels(folder.id, _folder_map(folders), brands)
+
+
+def _piece_json(garment: Garment, photo=None) -> dict:
+    piece = _garment_summary(garment)
+    piece["archived"] = garment.archived
+    piece["photo"] = _photo_json(photo) if photo is not None else None
+    piece["path"] = _garment_path(garment)
+    return piece
+
+
+def _set_pieces_json(set_id) -> list[dict]:
+    """Piezas de un conjunto en su orden, con foto y ruta."""
+    links = (
+        SetPiece.query.filter_by(conjunto_id=set_id)
+        .order_by(SetPiece.position, SetPiece.id)
+        .all()
+    )
+    piece_ids = [link.pieza_id for link in links]
+    if not piece_ids:
+        return []
+    garments = {
+        garment.id: garment
+        for garment in Garment.query.filter(Garment.id.in_(piece_ids)).all()
+    }
+    photos_ = _first_garment_photo_map(piece_ids)
+    return [
+        _piece_json(garments[piece_id], photos_.get(piece_id))
+        for piece_id in piece_ids
+        if piece_id in garments
+    ]
+
+
+def _variant_json(variant: Variant, photo=None) -> dict:
+    return {
+        "id": variant.id,
+        "garment_id": variant.garment_id,
+        "name": variant.name,
+        "photo": _photo_json(photo) if photo is not None else None,
+    }
+
+
+def _variants_json(garment_id) -> list[dict]:
+    variants = _garment_variants(garment_id)
+    photo_map = _variant_photo_map([variant.id for variant in variants])
+    return [
+        _variant_json(variant, photo_map.get(variant.id))
+        for variant in variants
+    ]
+
+
+def _variant_dicts(variants) -> list[dict]:
+    return [
+        {"id": variant.id, "garment_id": variant.garment_id}
+        for variant in variants
+    ]
+
+
+def _photo_dicts(photos_) -> list[dict]:
+    return [
+        {
+            "id": photo.id,
+            "garment_id": photo.garment_id,
+            "variant_id": photo.variant_id,
+            "position": photo.position,
+        }
+        for photo in photos_
+    ]
+
+
+def _remove_photo_file(filename) -> bool:
+    """Borra la copia comprimida; si ya no está, el resultado sigue siendo bueno."""
+    path = Path(current_app.config["UPLOAD_FOLDER"]) / filename
+    try:
+        path.unlink()
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
+def _brand_counts(brand: Brand) -> dict:
+    """Conteos de lo que se borra con la marca (RF-4)."""
+    folders = _brand_folders(brand.id)
+    garments = _garments_in_folders([folder.id for folder in folders])
+    garment_ids = [garment.id for garment in garments]
+    variants = _variants_for_garments(garment_ids)
+    photos_ = _photos_for_garments(garment_ids) + _photos_for_variants(
+        [variant.id for variant in variants]
+    )
+    return tree.count_deletion(
+        [folder.id for folder in folders],
+        _garment_dicts(garments),
+        _variant_dicts(variants),
+        _photo_dicts(photos_),
+    )
+
+
+def _delete_photo_files(photos_) -> list[str]:
+    """Borra los archivos y devuelve los que no se pudieron borrar."""
+    return [
+        photo.filename
+        for photo in photos_
+        if not _remove_photo_file(photo.filename)
+    ]
+
+
+def _delete_garments(garments) -> tuple[list[dict], list[str]]:
+    """Borra fotos, variantes, talles y prendas antes que sus carpetas (RF-35)."""
+    garment_ids = [garment.id for garment in garments]
+    if not garment_ids:
+        return [], []
+    emptied_sets = _empty_sets_after_removing_pieces(garment_ids)
+    _delete_piece_links(garment_ids)
+    variants = _variants_for_garments(garment_ids)
+    variant_ids = [variant.id for variant in variants]
+    photos_ = _photos_for_garments(garment_ids) + _photos_for_variants(variant_ids)
+    failed_files = _delete_photo_files(photos_)
+    if photos_:
+        Photo.query.filter(Photo.id.in_([photo.id for photo in photos_])).delete(
+            synchronize_session=False
+        )
+    if variant_ids:
+        Variant.query.filter(Variant.id.in_(variant_ids)).delete(
+            synchronize_session=False
+        )
+    Size.query.filter(Size.garment_id.in_(garment_ids)).delete(
+        synchronize_session=False
+    )
+    Garment.query.filter(Garment.id.in_(garment_ids)).delete(
+        synchronize_session=False
+    )
+    return emptied_sets, failed_files
+
+
+def _folder_json(folder: Folder) -> dict:
+    return {
+        "id": folder.id,
+        "name": folder.name,
+        "brand_id": folder.brand_id,
+        "parent_id": folder.parent_id,
+    }
+
+
+def _brand_folders(brand_id: int) -> list[Folder]:
+    """Todas las carpetas de una marca en una sola consulta."""
+    return Folder.query.filter_by(brand_id=brand_id).order_by(Folder.id).all()
+
+
+def _children_map(folders) -> dict:
+    children = {}
+    for folder in folders:
+        children.setdefault(folder.parent_id, []).append(folder.id)
+    return children
+
+
+def _folder_map(folders) -> dict:
+    return {
+        folder.id: {
+            "name": folder.name,
+            "parent_id": folder.parent_id,
+            "brand_id": folder.brand_id,
+        }
+        for folder in folders
+    }
+
+
+def _folder_counts(folder: Folder) -> dict:
+    """Conteos de borrar una carpeta y todo su subárbol (RF-14)."""
+    folders = _brand_folders(folder.brand_id)
+    affected = [folder.id, *tree.subtree_ids(folder.id, _children_map(folders))]
+    garments = _garments_in_folders(affected)
+    garment_ids = [garment.id for garment in garments]
+    variants = _variants_for_garments(garment_ids)
+    photos_ = _photos_for_garments(garment_ids) + _photos_for_variants(
+        [variant.id for variant in variants]
+    )
+    return tree.count_deletion(
+        affected,
+        _garment_dicts(garments),
+        _variant_dicts(variants),
+        _photo_dicts(photos_),
+        root_id=folder.id,
+    )
+
+
+def _garment_summary(garment: Garment) -> dict:
+    return {
+        "id": garment.id,
+        "name": garment.name,
+        "kind": garment.kind,
+        "folder_id": garment.folder_id,
+    }
+
+
+def _garment_talles(garment_ids) -> dict[int, list[int]]:
+    """Talles por prenda, ya ordenados y sin repetir (una consulta)."""
+    if not garment_ids:
+        return {}
+    result: dict[int, list[int]] = {}
+    rows = (
+        Size.query.filter(Size.garment_id.in_(garment_ids))
+        .order_by(Size.value)
+        .all()
+    )
+    for row in rows:
+        result.setdefault(row.garment_id, []).append(row.value)
+    return result
+
+
+def _garment_json(
+    garment: Garment, talles=None, photos_=None, variants=None, pieces=None
+) -> dict:
+    return {
+        "id": garment.id,
+        "name": garment.name,
+        "kind": garment.kind,
+        "description": garment.description,
+        "fabric": garment.fabric,
+        "folder_id": garment.folder_id,
+        "archived": garment.archived,
+        "talles": list(talles or []),
+        "photos": [_photo_json(photo) for photo in (photos_ or [])],
+        "variants": list(variants or []),
+        "pieces": list(pieces or []),
+    }
+
+
+def _garment_counts(garment: Garment) -> dict:
+    """Variantes y fotos (de la prenda y de sus variantes) que se borran (RF-35)."""
+    variants = _garment_variants(garment.id)
+    photos_ = _garment_photos(garment.id) + _photos_for_variants(
+        [variant.id for variant in variants]
+    )
+    return {"variants": len(variants), "photos": len(photos_)}
+
+
+def _folder_garments_page(folder_id, page, per_page=FOLDER_PAGE_SIZE):
+    """Una página de prendas no archivadas y el total, sin N+1."""
+    if folder_id is None:
+        return [], 0
+    query = Garment.query.filter_by(folder_id=folder_id, archived=False)
+    total = query.count()
+    garments = (
+        query.order_by(Garment.name_key, Garment.id)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    return garments, total
+
+
+def _page_number() -> int:
+    """Página pedida por `?page=`; si no es válida, se usa la primera."""
+    raw = request.args.get("page")
+    if raw is None:
+        return 1
+    try:
+        page = int(raw)
+    except (TypeError, ValueError):
+        return 1
+    return page if page >= 1 else 1
+
+
+def _pagination_json(page, total, per_page=FOLDER_PAGE_SIZE) -> dict:
+    has_more = page * per_page < total
+    return {
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "has_more": has_more,
+        "next_page": page + 1 if has_more else None,
+    }
+
+
+def _garment_text(raw) -> str:
+    """Descripción o tela tal cual se escribió; vacía si no es texto."""
+    return raw if isinstance(raw, str) else ""
+
+
+def _deletion_order(root_ids, folders) -> list[int]:
+    """Ids de las carpetas a borrar, de la raíz a las hojas."""
+    children = _children_map(folders)
+    order = []
+    for root_id in root_ids:
+        order.append(root_id)
+        order.extend(tree.subtree_ids(root_id, children))
+    return order
+
+
+def _is_confirmed(value) -> bool:
+    if not isinstance(value, str):
+        return False
+    return value.strip().lower() in {"1", "true", "si", "sí", "yes"}
+
+
+def _uploaded_photo():
+    """Primer archivo de la subida, sin atarse al nombre del campo del formulario."""
+    for field in ("file", "photo", "image"):
+        upload = request.files.get(field)
+        if upload is not None and upload.filename:
+            return upload
+    return None
+
+
+def _request_payload() -> dict:
+    payload = request.get_json(silent=True)
+    return payload if isinstance(payload, dict) else {}
+
+
+def _field_present(field) -> bool:
+    """Indica si el campo vino en el JSON o en el formulario multipart."""
+    if request.mimetype == "multipart/form-data":
+        return field in request.form
+    return field in _request_payload()
+
+
+def _field_value(field):
+    if request.mimetype == "multipart/form-data":
+        return request.form.get(field)
+    return _request_payload().get(field)
+
+
+def _request_int(field):
+    """Campo numérico del JSON o del formulario; `None` si no es un entero."""
+    value = _field_value(field)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def _request_piece_ids() -> list[int]:
+    """Ids de piezas del JSON o del formulario multipart, en orden."""
+    if request.mimetype == "multipart/form-data":
+        raw_values = request.form.getlist("piece_ids")
+    else:
+        raw = _request_payload().get("piece_ids", [])
+        raw_values = raw if isinstance(raw, list) else [raw]
+
+    piece_ids = []
+    for value in raw_values:
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            piece_ids.append(value)
+        elif isinstance(value, str) and value.strip().isdigit():
+            piece_ids.append(int(value.strip()))
+    return piece_ids
+
+
+def _uploaded_photos() -> list:
+    """Todos los archivos de la subida, sin atarse al nombre del campo."""
+    for field in ("files", "photos", "file"):
+        uploads = [
+            upload
+            for upload in request.files.getlist(field)
+            if upload is not None and upload.filename
+        ]
+        if uploads:
+            return uploads
+    return []
+
+
+def _empty_sets_after_removing_pieces(garment_ids) -> list[dict]:
+    """Conjuntos que se quedan sin piezas al borrar esas prendas (RF-48, RF-49)."""
+    ids = set(garment_ids)
+    if not ids:
+        return []
+
+    links = SetPiece.query.filter(SetPiece.pieza_id.in_(ids)).all()
+    affected = {
+        link.conjunto_id for link in links if link.conjunto_id not in ids
+    }
+    if not affected:
+        return []
+
+    remaining = {}
+    for link in SetPiece.query.filter(SetPiece.conjunto_id.in_(affected)).all():
+        if link.pieza_id not in ids:
+            remaining[link.conjunto_id] = remaining.get(link.conjunto_id, 0) + 1
+
+    empty_ids = [set_id for set_id in affected if remaining.get(set_id, 0) == 0]
+    if not empty_ids:
+        return []
+    rows = (
+        Garment.query.filter(Garment.id.in_(empty_ids))
+        .order_by(Garment.name_key, Garment.id)
+        .all()
+    )
+    return [{"id": garment.id, "name": garment.name} for garment in rows]
+
+
+def _delete_piece_links(garment_ids) -> None:
+    """Borra los enlaces de un conjunto o de una prenda que se elimina (RF-47, RF-49)."""
+    if not garment_ids:
+        return
+    SetPiece.query.filter(
+        or_(
+            SetPiece.conjunto_id.in_(garment_ids),
+            SetPiece.pieza_id.in_(garment_ids),
+        )
+    ).delete(synchronize_session=False)
+
+
+def _store_uploaded_photo():
+    """Comprime la subida a uploads/; devuelve `(filename, destino, error)`."""
+    upload = _uploaded_photo()
+    if upload is None:
+        return None, None, None
+
+    filename = images.new_filename()
+    destination = Path(current_app.config["UPLOAD_FOLDER"]) / filename
+    try:
+        upload.stream.seek(0)
+        images.compress(upload.stream, destination)
+    except images.InvalidImage:
+        return None, None, errors.INVALID_IMAGE
+    return filename, destination, None
+
+
+def create_app(config=None):
+    """Crea la app Flask con la base, la carpeta de subidas y el frontend."""
+    app = Flask(__name__, static_folder=str(FRONTEND_DIR), static_url_path="")
+    app.config.from_object(Config)
+    if config:
+        app.config.update(config)
+
+    Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
+
+    db.init_app(app)
+    with app.app_context():
+        # create_all solo crea las tablas que faltan; no borra datos existentes.
+        db.create_all()
+
+    @app.errorhandler(405)
+    def api_method_not_allowed(error):
+        """Una ruta de la API que no existe responde 404 aunque el método no coincida."""
+        if request.path.startswith("/api/"):
+            return (
+                jsonify(
+                    {
+                        "error": {
+                            "code": "NOT_FOUND",
+                            "message": "no se encontró la ruta",
+                        }
+                    }
+                ),
+                404,
+            )
+        return error
+
+    @app.get("/")
+    def index():
+        return send_from_directory(FRONTEND_DIR, "index.html")
+
+    @app.get("/api/brands")
+    def list_brands():
+        brands = Brand.query.order_by(Brand.id).all()
+        return jsonify({"brands": [_brand_json(brand) for brand in brands]})
+
+    @app.post("/api/brands")
+    def create_brand():
+        payload = request.get_json(silent=True) or {}
+        brand_type = payload.get("type")
+        if brand_type not in BRAND_TYPES:
+            return _error_response(errors.INVALID_BRAND_TYPE)
+
+        existing_keys = {key for (key,) in db.session.query(Brand.name_key).all()}
+        result = names.validate(
+            payload.get("name"),
+            existing_keys=existing_keys,
+            duplicate_error=errors.BRAND_DUPLICATE,
+        )
+        if isinstance(result, errors.Error):
+            return _error_response(result)
+
+        name, key = result
+        brand = Brand(name=name, name_key=key, type=brand_type)
+        db.session.add(brand)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return _error_response(errors.BRAND_DUPLICATE)
+        return jsonify({"brand": _brand_json(brand)}), 201
+
+    @app.patch("/api/brands/<int:brand_id>")
+    def rename_brand(brand_id):
+        brand = db.session.get(Brand, brand_id)
+        if brand is None:
+            return _error_response(errors.BRAND_NOT_FOUND)
+
+        payload = request.get_json(silent=True) or {}
+        existing_keys = {
+            key
+            for (key,) in db.session.query(Brand.name_key)
+            .filter(Brand.id != brand.id)
+            .all()
+        }
+        result = names.validate(
+            payload.get("name"),
+            existing_keys=existing_keys,
+            allow_self_key=brand.name_key,
+            duplicate_error=errors.BRAND_DUPLICATE,
+        )
+        if isinstance(result, errors.Error):
+            return _error_response(result)
+
+        brand.name, brand.name_key = result
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return _error_response(errors.BRAND_DUPLICATE)
+        return jsonify({"brand": _brand_json(brand)})
+
+    @app.get("/api/brands/<int:brand_id>/deletion-preview")
+    def preview_brand_deletion(brand_id):
+        brand = db.session.get(Brand, brand_id)
+        if brand is None:
+            return _error_response(errors.BRAND_NOT_FOUND)
+        return jsonify({"counts": _brand_counts(brand)})
+
+    @app.delete("/api/brands/<int:brand_id>")
+    def delete_brand(brand_id):
+        brand = db.session.get(Brand, brand_id)
+        if brand is None:
+            return _error_response(errors.BRAND_NOT_FOUND)
+
+        counts = _brand_counts(brand)
+        if not _is_confirmed(request.args.get("confirm")):
+            return _error_response(errors.CONFIRMATION_REQUIRED, counts=counts)
+
+        folders = _brand_folders(brand.id)
+        emptied_sets, failed_files = _delete_garments(
+            _garments_in_folders([folder.id for folder in folders])
+        )
+        roots = [folder.id for folder in folders if folder.parent_id is None]
+        by_id = {folder.id: folder for folder in folders}
+        for folder_id in reversed(_deletion_order(roots, folders)):
+            db.session.delete(by_id[folder_id])
+        db.session.delete(brand)
+        db.session.commit()
+        payload = {"deleted": True}
+        if emptied_sets:
+            payload["emptied_sets"] = emptied_sets
+        if failed_files:
+            payload["photo_file_errors"] = failed_files
+        return jsonify(payload)
+
+    @app.get("/api/brands/<int:brand_id>/folders")
+    def open_brand_folders(brand_id):
+        brand = db.session.get(Brand, brand_id)
+        if brand is None:
+            return _error_response(errors.BRAND_NOT_FOUND)
+
+        folders = _brand_folders(brand.id)
+        roots = [folder for folder in folders if folder.parent_id is None]
+        return jsonify(
+            {
+                "folder": None,
+                "brand": _brand_json(brand),
+                "path": [brand.name],
+                "subfolders": [
+                    _folder_json(folder)
+                    for folder in sorted(roots, key=lambda folder: folder.name_key)
+                ],
+                "garments": [],
+                "all_folders": [_folder_json(folder) for folder in folders],
+            }
+        )
+
+    @app.post("/api/folders")
+    def create_folder():
+        payload = request.get_json(silent=True) or {}
+        parent_id = payload.get("parent_id")
+
+        if parent_id is not None:
+            if not isinstance(parent_id, int):
+                return _error_response(errors.FOLDER_NOT_FOUND)
+            parent = db.session.get(Folder, parent_id)
+            if parent is None:
+                return _error_response(errors.FOLDER_NOT_FOUND)
+            brand_id = parent.brand_id
+        else:
+            brand_id = payload.get("brand_id")
+            if not isinstance(brand_id, int):
+                return _error_response(errors.FOLDER_BRAND_REQUIRED)
+            if db.session.get(Brand, brand_id) is None:
+                return _error_response(errors.BRAND_NOT_FOUND)
+
+        existing_keys = {
+            folder.name_key
+            for folder in Folder.query.filter_by(
+                brand_id=brand_id, parent_id=parent_id
+            ).all()
+        }
+        result = names.validate(
+            payload.get("name"),
+            existing_keys=existing_keys,
+            duplicate_error=errors.FOLDER_DUPLICATE,
+        )
+        if isinstance(result, errors.Error):
+            return _error_response(result)
+
+        name, key = result
+        folder = Folder(
+            name=name, name_key=key, brand_id=brand_id, parent_id=parent_id
+        )
+        db.session.add(folder)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return _error_response(errors.FOLDER_DUPLICATE)
+        return jsonify({"folder": _folder_json(folder)}), 201
+
+    @app.patch("/api/folders/<int:folder_id>")
+    def update_folder(folder_id):
+        folder = db.session.get(Folder, folder_id)
+        if folder is None:
+            return _error_response(errors.FOLDER_NOT_FOUND)
+
+        payload = request.get_json(silent=True) or {}
+        folders = _brand_folders(folder.brand_id)
+        parent_map = _folder_map(folders)
+
+        target_parent_id = folder.parent_id
+        moving = False
+        if "parent_id" in payload:
+            target_parent_id = payload["parent_id"]
+            moving = target_parent_id != folder.parent_id
+            if target_parent_id is not None:
+                if not isinstance(target_parent_id, int):
+                    return _error_response(errors.FOLDER_NOT_FOUND)
+                parent = db.session.get(Folder, target_parent_id)
+                if parent is None:
+                    return _error_response(errors.FOLDER_NOT_FOUND)
+                if parent.brand_id != folder.brand_id:
+                    return _error_response(errors.FOLDER_OTHER_BRAND)
+            if tree.would_create_cycle(folder.id, target_parent_id, parent_map):
+                return _error_response(errors.FOLDER_CYCLE)
+
+        siblings = [
+            sibling
+            for sibling in folders
+            if sibling.parent_id == target_parent_id and sibling.id != folder.id
+        ]
+        sibling_keys = {sibling.name_key for sibling in siblings}
+        duplicate_error = (
+            errors.FOLDER_DESTINATION_OCCUPIED
+            if moving
+            else errors.FOLDER_DUPLICATE
+        )
+
+        name, key = folder.name, folder.name_key
+        if "name" in payload:
+            result = names.validate(
+                payload.get("name"),
+                existing_keys=sibling_keys,
+                duplicate_error=duplicate_error,
+            )
+            if isinstance(result, errors.Error):
+                return _error_response(result)
+            name, key = result
+        elif key in sibling_keys:
+            return _error_response(duplicate_error)
+
+        folder.name = name
+        folder.name_key = key
+        folder.parent_id = target_parent_id
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return _error_response(duplicate_error)
+        return jsonify({"folder": _folder_json(folder)})
+
+    @app.get("/api/folders/<int:folder_id>")
+    def open_folder(folder_id):
+        folder = db.session.get(Folder, folder_id)
+        if folder is None:
+            return _error_response(errors.FOLDER_NOT_FOUND)
+
+        brand = db.session.get(Brand, folder.brand_id)
+        folders = _brand_folders(folder.brand_id)
+        subfolders = [
+            child for child in folders if child.parent_id == folder.id
+        ]
+        page = _page_number()
+        garments, total = _folder_garments_page(folder.id, page)
+        with_photos = request.args.get("with_photos") in {"1", "true", "yes"}
+        photo_map = (
+            _first_garment_photo_map([garment.id for garment in garments])
+            if with_photos
+            else {}
+        )
+        garment_items = []
+        for garment in garments:
+            item = _garment_summary(garment)
+            if with_photos:
+                photo = photo_map.get(garment.id)
+                item["photo"] = _photo_json(photo) if photo is not None else None
+            garment_items.append(item)
+
+        return jsonify(
+            {
+                "folder": _folder_json(folder),
+                "brand": _brand_json(brand),
+                "path": tree.path_labels(
+                    folder.id, _folder_map(folders), {brand.id: brand.name}
+                ),
+                "subfolders": [
+                    _folder_json(child)
+                    for child in sorted(
+                        subfolders, key=lambda child: child.name_key
+                    )
+                ],
+                "garments": garment_items,
+                "pagination": _pagination_json(page, total),
+                "all_folders": [_folder_json(child) for child in folders],
+            }
+        )
+
+    @app.get("/api/folders/<int:folder_id>/deletion-preview")
+    def preview_folder_deletion(folder_id):
+        folder = db.session.get(Folder, folder_id)
+        if folder is None:
+            return _error_response(errors.FOLDER_NOT_FOUND)
+        return jsonify({"counts": _folder_counts(folder)})
+
+    @app.delete("/api/folders/<int:folder_id>")
+    def delete_folder(folder_id):
+        folder = db.session.get(Folder, folder_id)
+        if folder is None:
+            return _error_response(errors.FOLDER_NOT_FOUND)
+
+        counts = _folder_counts(folder)
+        if not _is_confirmed(request.args.get("confirm")):
+            return _error_response(errors.CONFIRMATION_REQUIRED, counts=counts)
+
+        folders = _brand_folders(folder.brand_id)
+        affected = [folder.id, *tree.subtree_ids(folder.id, _children_map(folders))]
+        emptied_sets, failed_files = _delete_garments(
+            _garments_in_folders(affected)
+        )
+        by_id = {item.id: item for item in folders}
+        for item_id in reversed(_deletion_order([folder.id], folders)):
+            db.session.delete(by_id[item_id])
+        db.session.commit()
+        payload = {"deleted": True}
+        if emptied_sets:
+            payload["emptied_sets"] = emptied_sets
+        if failed_files:
+            payload["photo_file_errors"] = failed_files
+        return jsonify(payload)
+
+    @app.post("/api/garments")
+    def create_garment():
+        payload = request.get_json(silent=True) or {}
+        kind = payload.get("kind", "prenda")
+        if kind != "prenda":
+            return _error_response(errors.INVALID_GARMENT_KIND)
+
+        folder_id = payload.get("folder_id")
+        if not isinstance(folder_id, int) or isinstance(folder_id, bool):
+            return _error_response(errors.GARMENT_FOLDER_REQUIRED)
+        if db.session.get(Folder, folder_id) is None:
+            return _error_response(errors.FOLDER_NOT_FOUND)
+
+        result = names.validate(payload.get("name"))
+        if isinstance(result, errors.Error):
+            return _error_response(result)
+        name, key = result
+
+        talles = sizes.normalize(payload.get("talles", payload.get("sizes", [])))
+        if isinstance(talles, errors.Error):
+            return _error_response(talles)
+
+        garment = Garment(
+            name=name,
+            name_key=key,
+            kind="prenda",
+            description=_garment_text(payload.get("description")),
+            fabric=_garment_text(payload.get("fabric")),
+            folder_id=folder_id,
+            archived=False,
+        )
+        db.session.add(garment)
+        db.session.flush()
+        for value in talles:
+            db.session.add(Size(garment_id=garment.id, value=value))
+        db.session.commit()
+        return jsonify({"garment": _garment_json(garment, talles)}), 201
+
+    def _garment_or_none(garment_id):
+        garment = db.session.get(Garment, garment_id)
+        if garment is None:
+            return None, _error_response(errors.GARMENT_NOT_FOUND)
+        return garment, None
+
+    def _set_or_none(set_id):
+        conjunto = db.session.get(Garment, set_id)
+        if conjunto is None or conjunto.kind != "conjunto":
+            return None, _error_response(errors.SET_NOT_FOUND)
+        return conjunto, None
+
+    @app.post("/api/sets")
+    def create_set():
+        if _field_present("talles") or _field_present("sizes"):
+            return _error_response(errors.SET_TALLES)
+        if _field_present("variants"):
+            return _error_response(errors.SET_VARIANTS)
+
+        folder_id = _request_int("folder_id")
+        if folder_id is None:
+            return _error_response(errors.GARMENT_FOLDER_REQUIRED)
+        if db.session.get(Folder, folder_id) is None:
+            return _error_response(errors.FOLDER_NOT_FOUND)
+
+        result = names.validate(_field_value("name"))
+        if isinstance(result, errors.Error):
+            return _error_response(result)
+        name, key = result
+
+        piece_ids = _request_piece_ids()
+        if not piece_ids:
+            return _error_response(errors.SET_PIECE_REQUIRED)
+        if len(set(piece_ids)) != len(piece_ids):
+            return _error_response(errors.SET_PIECE_DUPLICATE)
+
+        uploads = _uploaded_photos()
+        if len(uploads) > photos.MAX_PHOTOS:
+            return _error_response(errors.PHOTO_LIMIT)
+
+        pieces_by_id = {
+            garment.id: garment
+            for garment in Garment.query.filter(Garment.id.in_(piece_ids)).all()
+        }
+        pieces = []
+        for piece_id in piece_ids:
+            pieza = pieces_by_id.get(piece_id)
+            if pieza is None:
+                return _error_response(errors.GARMENT_NOT_FOUND)
+            link_error = sets.can_link(
+                {"kind": "conjunto", "archived": False},
+                {"kind": pieza.kind, "archived": pieza.archived},
+            )
+            if link_error is not None:
+                return _error_response(link_error)
+            pieces.append(pieza)
+
+        stored = []
+        try:
+            for upload in uploads:
+                filename = images.new_filename()
+                destination = Path(app.config["UPLOAD_FOLDER"]) / filename
+                upload.stream.seek(0)
+                images.compress(upload.stream, destination)
+                stored.append((filename, destination))
+        except images.InvalidImage:
+            for _, destination in stored:
+                destination.unlink(missing_ok=True)
+            return _error_response(errors.INVALID_IMAGE)
+
+        conjunto = Garment(
+            name=name,
+            name_key=key,
+            kind="conjunto",
+            description=_garment_text(_field_value("description")),
+            fabric="",
+            folder_id=folder_id,
+            archived=False,
+        )
+        db.session.add(conjunto)
+        db.session.flush()
+        for position, pieza in enumerate(pieces, start=1):
+            db.session.add(
+                SetPiece(
+                    conjunto_id=conjunto.id,
+                    pieza_id=pieza.id,
+                    position=position,
+                )
+            )
+        photo_rows = []
+        for position, (filename, _) in enumerate(stored, start=1):
+            photo = Photo(
+                garment_id=conjunto.id,
+                variant_id=None,
+                filename=filename,
+                position=position,
+            )
+            db.session.add(photo)
+            photo_rows.append(photo)
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            for _, destination in stored:
+                destination.unlink(missing_ok=True)
+            raise
+        return (
+            jsonify(
+                {
+                    "set": _garment_json(
+                        conjunto, [], photo_rows, [], _set_pieces_json(conjunto.id)
+                    )
+                }
+            ),
+            201,
+        )
+
+    @app.get("/api/garments/<int:garment_id>")
+    def open_garment(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+
+        folder = db.session.get(Folder, garment.folder_id)
+        brand = db.session.get(Brand, folder.brand_id)
+        folders = _brand_folders(folder.brand_id)
+        talles = _garment_talles([garment.id]).get(garment.id, [])
+        photos_ = _garment_photos(garment.id)
+        pieces = _set_pieces_json(garment.id) if garment.kind == "conjunto" else []
+        return jsonify(
+            {
+                "garment": _garment_json(
+                    garment, talles, photos_, _variants_json(garment.id), pieces
+                ),
+                "brand": _brand_json(brand),
+                "folder": _folder_json(folder),
+                "path": tree.path_labels(
+                    folder.id, _folder_map(folders), {brand.id: brand.name}
+                ),
+                "all_folders": [_folder_json(item) for item in folders],
+            }
+        )
+
+    @app.patch("/api/garments/<int:garment_id>")
+    def update_garment(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+
+        payload = request.get_json(silent=True) or {}
+
+        if garment.kind == "conjunto":
+            if "talles" in payload or "sizes" in payload:
+                return _error_response(errors.SET_TALLES)
+            if "variants" in payload:
+                return _error_response(errors.SET_VARIANTS)
+            if "fabric" in payload:
+                return _error_response(errors.SET_FABRIC)
+
+        target_folder_id = garment.folder_id
+        if "folder_id" in payload:
+            target_folder_id = payload["folder_id"]
+            if not isinstance(target_folder_id, int) or isinstance(
+                target_folder_id, bool
+            ):
+                return _error_response(errors.GARMENT_FOLDER_REQUIRED)
+            if db.session.get(Folder, target_folder_id) is None:
+                return _error_response(errors.FOLDER_NOT_FOUND)
+
+        name, key = garment.name, garment.name_key
+        if "name" in payload:
+            result = names.validate(payload.get("name"))
+            if isinstance(result, errors.Error):
+                return _error_response(result)
+            name, key = result
+
+        talles = None
+        if "talles" in payload or "sizes" in payload:
+            raw_sizes = payload.get("talles", payload.get("sizes"))
+            talles = sizes.normalize(raw_sizes)
+            if isinstance(talles, errors.Error):
+                return _error_response(talles)
+
+        garment.name = name
+        garment.name_key = key
+        garment.folder_id = target_folder_id
+        if "description" in payload:
+            garment.description = _garment_text(payload.get("description"))
+        if "fabric" in payload:
+            garment.fabric = _garment_text(payload.get("fabric"))
+
+        if talles is not None:
+            Size.query.filter_by(garment_id=garment.id).delete(
+                synchronize_session=False
+            )
+            for value in talles:
+                db.session.add(Size(garment_id=garment.id, value=value))
+
+        db.session.commit()
+        current = _garment_talles([garment.id]).get(garment.id, [])
+        pieces = _set_pieces_json(garment.id) if garment.kind == "conjunto" else []
+        return jsonify(
+            {
+                "garment": _garment_json(
+                    garment,
+                    current,
+                    variants=_variants_json(garment.id),
+                    pieces=pieces,
+                )
+            }
+        )
+
+    @app.get("/api/garments/<int:garment_id>/deletion-preview")
+    def preview_garment_deletion(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+        return jsonify({"counts": _garment_counts(garment)})
+
+    @app.delete("/api/garments/<int:garment_id>")
+    def delete_garment(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+
+        counts = _garment_counts(garment)
+        if not _is_confirmed(request.args.get("confirm")):
+            return _error_response(errors.CONFIRMATION_REQUIRED, counts=counts)
+
+        emptied_sets = _empty_sets_after_removing_pieces([garment.id])
+        _delete_piece_links([garment.id])
+        variants = _garment_variants(garment.id)
+        variant_ids = [variant.id for variant in variants]
+        photos_ = _garment_photos(garment.id) + _photos_for_variants(variant_ids)
+        failed_files = _delete_photo_files(photos_)
+        if photos_:
+            Photo.query.filter(
+                Photo.id.in_([photo.id for photo in photos_])
+            ).delete(synchronize_session=False)
+        if variant_ids:
+            Variant.query.filter(Variant.id.in_(variant_ids)).delete(
+                synchronize_session=False
+            )
+        Size.query.filter_by(garment_id=garment.id).delete(
+            synchronize_session=False
+        )
+        db.session.delete(garment)
+        db.session.commit()
+        payload = {"deleted": True}
+        if emptied_sets:
+            payload["emptied_sets"] = emptied_sets
+        if failed_files:
+            payload["photo_file_errors"] = failed_files
+        return jsonify(payload)
+
+    @app.post("/api/garments/<int:garment_id>/archive")
+    def archive_garment(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+        garment.archived = True
+        db.session.commit()
+        return jsonify({"garment": _garment_json(garment)})
+
+    @app.post("/api/garments/<int:garment_id>/unarchive")
+    def unarchive_garment(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+        garment.archived = False
+        db.session.commit()
+        return jsonify({"garment": _garment_json(garment)})
+
+    @app.get("/api/archived")
+    def list_archived():
+        garments = (
+            Garment.query.filter_by(archived=True)
+            .order_by(Garment.name_key, Garment.id)
+            .all()
+        )
+        return jsonify(
+            {
+                "garments": [
+                    {**_garment_summary(garment), "path": _garment_path(garment)}
+                    for garment in garments
+                ]
+            }
+        )
+
+    @app.get("/api/garments/<int:garment_id>/sets")
+    def garment_sets(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+
+        links = (
+            SetPiece.query.filter_by(pieza_id=garment.id)
+            .order_by(SetPiece.id)
+            .all()
+        )
+        set_ids = [link.conjunto_id for link in links]
+        rows = (
+            Garment.query.filter(Garment.id.in_(set_ids))
+            .order_by(Garment.name_key, Garment.id)
+            .all()
+            if set_ids
+            else []
+        )
+        return jsonify(
+            {
+                "sets": [
+                    {"id": row.id, "name": row.name, "folder_id": row.folder_id}
+                    for row in rows
+                ]
+            }
+        )
+
+    @app.post("/api/sets/<int:set_id>/pieces")
+    def add_set_piece(set_id):
+        conjunto, error = _set_or_none(set_id)
+        if error is not None:
+            return error
+
+        payload = request.get_json(silent=True) or {}
+        piece_id = payload.get("garment_id", payload.get("piece_id"))
+        if not isinstance(piece_id, int) or isinstance(piece_id, bool):
+            return _error_response(errors.GARMENT_NOT_FOUND)
+        pieza = db.session.get(Garment, piece_id)
+        if pieza is None:
+            return _error_response(errors.GARMENT_NOT_FOUND)
+
+        link_error = sets.can_link(
+            {"kind": conjunto.kind, "archived": conjunto.archived},
+            {"kind": pieza.kind, "archived": pieza.archived},
+        )
+        if link_error is not None:
+            return _error_response(link_error)
+
+        existing = SetPiece.query.filter_by(
+            conjunto_id=conjunto.id, pieza_id=pieza.id
+        ).first()
+        if existing is not None:
+            return _error_response(errors.SET_PIECE_DUPLICATE)
+
+        position = (
+            db.session.query(db.func.max(SetPiece.position))
+            .filter(SetPiece.conjunto_id == conjunto.id)
+            .scalar()
+            or 0
+        )
+        db.session.add(
+            SetPiece(
+                conjunto_id=conjunto.id,
+                pieza_id=pieza.id,
+                position=position + 1,
+            )
+        )
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return _error_response(errors.SET_PIECE_DUPLICATE)
+        photo = _first_garment_photo_map([pieza.id]).get(pieza.id)
+        return jsonify({"piece": _piece_json(pieza, photo)}), 201
+
+    @app.delete("/api/sets/<int:set_id>/pieces/<int:garment_id>")
+    def remove_set_piece(set_id, garment_id):
+        conjunto, error = _set_or_none(set_id)
+        if error is not None:
+            return error
+
+        link = SetPiece.query.filter_by(
+            conjunto_id=conjunto.id, pieza_id=garment_id
+        ).first()
+        if link is None:
+            return _error_response(errors.SET_PIECE_NOT_FOUND)
+
+        piece_ids = [
+            row.pieza_id
+            for row in SetPiece.query.filter_by(conjunto_id=conjunto.id).all()
+        ]
+        result = sets.remove_piece_result(piece_ids, garment_id)
+        db.session.delete(link)
+        db.session.commit()
+        payload = {"removed": True, **result}
+        if result["empty"]:
+            payload["message"] = "el conjunto quedó vacío"
+        return jsonify(payload)
+
+    @app.post("/api/garments/<int:garment_id>/photos")
+    def upload_garment_photo(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+
+        existing = _garment_photos(garment.id)
+        existing_dicts = _photo_dicts(existing)
+        if not photos.can_add("garment", existing_dicts):
+            return _error_response(errors.PHOTO_LIMIT)
+
+        upload = _uploaded_photo()
+        if upload is None:
+            return _error_response(errors.PHOTO_REQUIRED)
+
+        filename = images.new_filename()
+        destination = Path(app.config["UPLOAD_FOLDER"]) / filename
+        try:
+            upload.stream.seek(0)
+            images.compress(upload.stream, destination)
+        except images.InvalidImage:
+            return _error_response(errors.INVALID_IMAGE)
+
+        photo = Photo(
+            garment_id=garment.id,
+            variant_id=None,
+            filename=filename,
+            position=photos.next_position(existing_dicts),
+        )
+        db.session.add(photo)
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            destination.unlink(missing_ok=True)
+            raise
+        return jsonify({"photo": _photo_json(photo)}), 201
+
+    @app.put("/api/photos/<int:photo_id>")
+    def replace_photo(photo_id):
+        photo = db.session.get(Photo, photo_id)
+        if photo is None:
+            return _error_response(errors.PHOTO_NOT_FOUND)
+
+        upload = _uploaded_photo()
+        if upload is None:
+            return _error_response(errors.PHOTO_REQUIRED)
+
+        filename = images.new_filename()
+        destination = Path(app.config["UPLOAD_FOLDER"]) / filename
+        try:
+            upload.stream.seek(0)
+            images.compress(upload.stream, destination)
+        except images.InvalidImage:
+            return _error_response(errors.INVALID_IMAGE)
+
+        old_filename = photo.filename
+        photo.filename = filename
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            destination.unlink(missing_ok=True)
+            raise
+        _remove_photo_file(old_filename)
+        return jsonify({"photo": _photo_json(photo)})
+
+    @app.delete("/api/photos/<int:photo_id>")
+    def delete_photo(photo_id):
+        photo = db.session.get(Photo, photo_id)
+        if photo is None:
+            return _error_response(errors.PHOTO_NOT_FOUND)
+
+        if not _is_confirmed(request.args.get("confirm")):
+            return _error_response(errors.CONFIRMATION_REQUIRED)
+
+        if not _remove_photo_file(photo.filename):
+            return _error_response(errors.PHOTO_FILE_DELETE_FAILED)
+
+        db.session.delete(photo)
+        db.session.commit()
+        return jsonify({"deleted": True})
+
+    @app.post("/api/garments/<int:garment_id>/variants")
+    def create_variant(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+        if garment.kind != "prenda":
+            return _error_response(errors.VARIANT_ON_SET)
+
+        existing_keys = {
+            variant.name_key for variant in _garment_variants(garment.id)
+        }
+        result = names.validate(
+            _field_value("name"),
+            existing_keys=existing_keys,
+            duplicate_error=errors.VARIANT_DUPLICATE,
+        )
+        if isinstance(result, errors.Error):
+            return _error_response(result)
+        name, key = result
+
+        filename, destination, upload_error = _store_uploaded_photo()
+        if upload_error is not None:
+            return _error_response(upload_error)
+
+        variant = Variant(garment_id=garment.id, name=name, name_key=key)
+        db.session.add(variant)
+        db.session.flush()
+
+        photo = None
+        if filename is not None:
+            photo = Photo(
+                garment_id=None,
+                variant_id=variant.id,
+                filename=filename,
+                position=1,
+            )
+            db.session.add(photo)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            if destination is not None:
+                destination.unlink(missing_ok=True)
+            return _error_response(errors.VARIANT_DUPLICATE)
+        except Exception:
+            db.session.rollback()
+            if destination is not None:
+                destination.unlink(missing_ok=True)
+            raise
+        return jsonify({"variant": _variant_json(variant, photo)}), 201
+
+    @app.patch("/api/variants/<int:variant_id>")
+    def update_variant(variant_id):
+        variant = db.session.get(Variant, variant_id)
+        if variant is None:
+            return _error_response(errors.VARIANT_NOT_FOUND)
+
+        name, key = variant.name, variant.name_key
+        if _field_present("name"):
+            existing_keys = {
+                other.name_key
+                for other in _garment_variants(variant.garment_id)
+                if other.id != variant.id
+            }
+            result = names.validate(
+                _field_value("name"),
+                existing_keys=existing_keys,
+                allow_self_key=variant.name_key,
+                duplicate_error=errors.VARIANT_DUPLICATE,
+            )
+            if isinstance(result, errors.Error):
+                return _error_response(result)
+            name, key = result
+
+        filename, destination, upload_error = _store_uploaded_photo()
+        if upload_error is not None:
+            return _error_response(upload_error)
+
+        variant.name = name
+        variant.name_key = key
+
+        photo = None
+        old_filename = None
+        if filename is not None:
+            current = _photos_for_variants([variant.id])
+            photo = current[0] if current else None
+            if photo is not None:
+                old_filename = photo.filename
+                photo.filename = filename
+            else:
+                photo = Photo(
+                    garment_id=None,
+                    variant_id=variant.id,
+                    filename=filename,
+                    position=1,
+                )
+                db.session.add(photo)
+        else:
+            current = _photos_for_variants([variant.id])
+            photo = current[0] if current else None
+
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            if destination is not None:
+                destination.unlink(missing_ok=True)
+            return _error_response(errors.VARIANT_DUPLICATE)
+        except Exception:
+            db.session.rollback()
+            if destination is not None:
+                destination.unlink(missing_ok=True)
+            raise
+
+        if old_filename is not None:
+            _remove_photo_file(old_filename)
+        return jsonify({"variant": _variant_json(variant, photo)})
+
+    @app.delete("/api/variants/<int:variant_id>")
+    def delete_variant(variant_id):
+        variant = db.session.get(Variant, variant_id)
+        if variant is None:
+            return _error_response(errors.VARIANT_NOT_FOUND)
+
+        if not _is_confirmed(request.args.get("confirm")):
+            return _error_response(errors.CONFIRMATION_REQUIRED)
+
+        photos_ = _photos_for_variants([variant.id])
+        for photo in photos_:
+            if not _remove_photo_file(photo.filename):
+                return _error_response(errors.PHOTO_FILE_DELETE_FAILED)
+        if photos_:
+            Photo.query.filter(
+                Photo.id.in_([photo.id for photo in photos_])
+            ).delete(synchronize_session=False)
+        db.session.delete(variant)
+        db.session.commit()
+        return jsonify({"deleted": True})
+
+    @app.get("/uploads/<filename>")
+    def uploaded_photo(filename):
+        return send_from_directory(app.config["UPLOAD_FOLDER"], filename)
+
+    return app

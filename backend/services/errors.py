@@ -1,0 +1,95 @@
+"""Errores de negocio con su código y mensaje en español."""
+
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Error:
+    """Error que las rutas convierten en `{"error": {"code", "message"}}`."""
+
+    code: str
+    message: str
+    status: int = 400
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"error": {"code": self.code, "message": self.message}}
+
+
+NAME_REQUIRED = Error("NAME_REQUIRED", "el nombre es obligatorio")
+NAME_TOO_LONG = Error("NAME_TOO_LONG", "el nombre supera el máximo de 80 caracteres")
+DUPLICATE_NAME = Error("DUPLICATE_NAME", "ya existe un nombre con ese nombre", 409)
+BRAND_DUPLICATE = Error("DUPLICATE_NAME", "ya existe una marca con ese nombre", 409)
+INVALID_BRAND_TYPE = Error(
+    "INVALID_BRAND_TYPE", "el tipo de marca debe ser 'propia' o 'terceros'"
+)
+BRAND_NOT_FOUND = Error("BRAND_NOT_FOUND", "no existe la marca", 404)
+FOLDER_DUPLICATE = Error(
+    "DUPLICATE_NAME", "ya existe una carpeta con ese nombre", 409
+)
+FOLDER_DESTINATION_OCCUPIED = Error(
+    "DUPLICATE_NAME",
+    "el destino ya tiene una carpeta con ese nombre",
+    409,
+)
+FOLDER_NOT_FOUND = Error("FOLDER_NOT_FOUND", "no existe la carpeta", 404)
+FOLDER_BRAND_REQUIRED = Error(
+    "FOLDER_BRAND_REQUIRED", "falta la marca o la carpeta de destino"
+)
+FOLDER_CYCLE = Error(
+    "FOLDER_CYCLE",
+    "no se puede mover una carpeta dentro de sí misma o de una subcarpeta",
+)
+FOLDER_OTHER_BRAND = Error(
+    "FOLDER_OTHER_BRAND",
+    "la carpeta de destino debe ser de la misma marca",
+)
+CONFIRMATION_REQUIRED = Error(
+    "CONFIRMATION_REQUIRED", "falta confirmar la eliminación", 409
+)
+GARMENT_NOT_FOUND = Error("GARMENT_NOT_FOUND", "no existe la prenda", 404)
+GARMENT_FOLDER_REQUIRED = Error(
+    "GARMENT_FOLDER_REQUIRED", "falta la carpeta de la prenda"
+)
+VARIANT_NOT_FOUND = Error("VARIANT_NOT_FOUND", "no existe la variante", 404)
+VARIANT_DUPLICATE = Error(
+    "DUPLICATE_NAME",
+    "esa prenda ya tiene una variante con ese nombre",
+    409,
+)
+VARIANT_ON_SET = Error(
+    "VARIANT_ON_SET", "un conjunto no admite variantes"
+)
+INVALID_GARMENT_KIND = Error(
+    "INVALID_GARMENT_KIND", "el tipo de prenda debe ser 'prenda' o 'conjunto'"
+)
+INVALID_SIZE = Error(
+    "INVALID_SIZE", "los talles deben ser números enteros positivos"
+)
+SET_NOT_FOUND = Error("SET_NOT_FOUND", "no existe el conjunto", 404)
+SET_PIECE_REQUIRED = Error(
+    "SET_PIECE_REQUIRED", "un conjunto necesita al menos una pieza"
+)
+SET_PIECE_IS_SET = Error(
+    "SET_PIECE_IS_SET", "un conjunto no puede contener otro conjunto"
+)
+SET_PIECE_ARCHIVED = Error(
+    "SET_PIECE_ARCHIVED",
+    "la prenda está archivada; primero hay que desarchivarla",
+)
+SET_PIECE_DUPLICATE = Error(
+    "SET_PIECE_DUPLICATE", "esa prenda ya es pieza del conjunto", 409
+)
+SET_PIECE_NOT_FOUND = Error(
+    "SET_PIECE_NOT_FOUND", "esa prenda no es pieza del conjunto", 404
+)
+SET_TALLES = Error("SET_TALLES", "un conjunto no admite talles")
+SET_VARIANTS = Error("SET_VARIANTS", "un conjunto no admite variantes")
+SET_FABRIC = Error("SET_FABRIC", "un conjunto no admite tela")
+PHOTO_LIMIT = Error("PHOTO_LIMIT", "el máximo es cinco", 409)
+PHOTO_REQUIRED = Error("PHOTO_REQUIRED", "falta la foto para subir")
+INVALID_IMAGE = Error("INVALID_IMAGE", "el archivo no es una imagen")
+PHOTO_NOT_FOUND = Error("PHOTO_NOT_FOUND", "no existe la foto", 404)
+PHOTO_FILE_DELETE_FAILED = Error(
+    "PHOTO_FILE_DELETE_FAILED", "no se pudo borrar el archivo de la foto", 500
+)

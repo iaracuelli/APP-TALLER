@@ -1,0 +1,364 @@
+// Conjuntos: alta con selector de piezas y manejo de las piezas de un conjunto.
+
+import {
+  addSetPiece,
+  createSet,
+  removeSetPiece,
+} from "../api.js";
+import {
+  folderOptions,
+  invalidateAll,
+  loadHome,
+} from "../data.js";
+import {
+  clearError,
+  closeDialog,
+  confirmAction,
+  el,
+  icon,
+  openSheet,
+  setBusy,
+  showError,
+  tag,
+  thumbnail,
+  toast,
+} from "../ui.js";
+
+let createContext = null;
+let pieceContext = null;
+
+async function loadAllPieces() {
+  const { garments } = await loadHome();
+  return garments.filter((item) => item.garment.kind === "prenda");
+}
+
+function pieceLabel(item) {
+  return `${item.garment.name} — ${item.path.join(" > ")}`;
+}
+
+function pieceChecks(items) {
+  if (items.length === 0) {
+    return el("p", {
+      className: "empty-inline",
+      text: "Todavía no hay prendas para elegir.",
+    });
+  }
+
+  return items.map((item) =>
+    el("label", { className: "choice pick-row" }, [
+      el("input", {
+        attrs: { type: "checkbox", name: "piece", value: String(item.garment.id) },
+      }),
+      thumbnail(item.garment.photos?.[0] || null, `Foto de ${item.garment.name}`),
+      el("span", {}, [
+        el("strong", { text: item.garment.name }),
+        el("small", { text: item.path.join(" > ") }),
+      ]),
+    ]),
+  );
+}
+
+export async function openSetCreate({ snapshot, folderId, onCreated }) {
+  createContext = { onCreated };
+  const form = document.getElementById("set-create-form");
+  form.reset();
+  clearError("set-create-error");
+
+  const select = document.getElementById("set-create-folder");
+  select.replaceChildren();
+  for (const option of folderOptions(snapshot).filter(
+    (item) => item.id !== null,
+  )) {
+    select.add(new Option(option.label, String(option.id)));
+  }
+  select.value = String(folderId);
+
+  document.getElementById("set-create-photos").value = "";
+  const chosen = document.getElementById("set-create-photos-chosen");
+  chosen.textContent = "";
+  chosen.hidden = true;
+
+  const container = document.getElementById("set-create-pieces");
+  container.replaceChildren(
+    el("p", { className: "hint", text: "Cargando prendas…" }),
+  );
+
+  document.getElementById("set-create-sheet").showModal();
+  document.getElementById("set-create-name").focus();
+
+  try {
+    const items = await loadAllPieces();
+    container.replaceChildren(...pieceChecks(items));
+  } catch (error) {
+    container.replaceChildren(
+      el("p", { className: "error", text: error.message }),
+    );
+  }
+}
+
+function photoCountLabel(count) {
+  return `${count} ${count === 1 ? "foto elegida" : "fotos elegidas"}`;
+}
+
+export function renderSetPieces(garment, { onChange }) {
+  const pieces = garment.pieces || [];
+
+  const rows = pieces.map((piece) =>
+    el("li", { className: "piece-item" }, [
+      thumbnail(piece.photo, `Foto de ${piece.name}`, "piece-thumb"),
+      el("div", { className: "piece-text" }, [
+        el("span", { className: "piece-name", text: piece.name }),
+        el("span", {
+          className: "piece-path",
+          text: (piece.path || []).join(" > "),
+        }),
+        piece.archived ? tag("Archivada", "tecnica") : null,
+      ]),
+      el("div", { className: "piece-actions" }, [
+        el("button", {
+          className: "secondary",
+          attrs: { type: "button" },
+          text: "Quitar",
+          onClick: () => confirmRemovePiece(garment, piece, onChange),
+        }),
+      ]),
+    ]),
+  );
+
+  return el(
+    "section",
+    {
+      className: "garment-block",
+      attrs: { "aria-labelledby": "pieces-title" },
+    },
+    [
+      el("div", { className: "section-head" }, [
+        el("p", {
+          className: "section-label",
+          attrs: { id: "pieces-title" },
+          text: "Piezas",
+        }),
+        el(
+          "button",
+          {
+            className: "add-inline",
+            attrs: { type: "button" },
+            onClick: () => openPieceAdd(garment, { onChange }),
+          },
+          [icon("plus", 18), el("span", { text: "Pieza" })],
+        ),
+      ]),
+      pieces.length > 0
+        ? el(
+            "ul",
+            {
+              className: "piece-list",
+              attrs: { "aria-label": "Piezas del conjunto" },
+            },
+            rows,
+          )
+        : el("p", {
+            className: "empty-inline",
+            text: "Este conjunto quedó vacío. Agregá una pieza para completarlo.",
+          }),
+    ],
+  );
+}
+
+function confirmRemovePiece(garment, piece, onChange) {
+  confirmAction({
+    title: "Quitar pieza",
+    message: `¿Quitar «${piece.name}» del conjunto «${garment.name}»? La prenda no se borra.`,
+    confirmLabel: "Quitar pieza",
+    onConfirm: async () => {
+      const result = await removeSetPiece(garment.id, piece.id);
+      invalidateAll();
+      toast(
+        result.empty
+          ? "El conjunto quedó vacío."
+          : "Pieza quitada del conjunto.",
+      );
+      await onChange();
+    },
+  });
+}
+
+async function openPieceAdd(garment, { onChange }) {
+  pieceContext = { garment, onChange };
+  const form = document.getElementById("set-piece-form");
+  form.reset();
+  clearError("set-piece-error");
+
+  document.getElementById("set-piece-context").textContent =
+    `Se agregará al conjunto «${garment.name}».`;
+
+  const select = document.getElementById("set-piece-select");
+  select.replaceChildren();
+  const existing = new Set((garment.pieces || []).map((piece) => piece.id));
+  const submit = form.querySelector('button[type="submit"]');
+
+  openSheet("set-piece-sheet");
+
+  try {
+    const items = (await loadAllPieces()).filter(
+      (item) => !existing.has(item.garment.id),
+    );
+    for (const item of items) {
+      select.add(new Option(pieceLabel(item), String(item.garment.id)));
+    }
+
+    const empty = items.length === 0;
+    submit.disabled = empty;
+    if (empty) {
+      select.add(new Option("No hay prendas disponibles", ""));
+      document.getElementById("set-piece-context").textContent =
+        "Todas las prendas ya forman parte de este conjunto.";
+    }
+  } catch (error) {
+    showError("set-piece-error", error.message);
+    submit.disabled = true;
+  }
+}
+
+export function renderMemberships(sets) {
+  if (!sets || sets.length === 0) {
+    return null;
+  }
+
+  return el(
+    "section",
+    {
+      className: "garment-block",
+      attrs: { "aria-labelledby": "memberships-title" },
+    },
+    [
+      el("p", {
+        className: "section-label",
+        attrs: { id: "memberships-title" },
+        text: "Forma parte de",
+      }),
+      el(
+        "ul",
+        {
+          className: "list",
+          attrs: { "aria-label": "Conjuntos a los que pertenece" },
+        },
+        sets.map((conjunto) =>
+          el("li", {}, [
+            el(
+              "a",
+              {
+                className: "list-row row-main",
+                attrs: { href: `#/prendas/${conjunto.id}` },
+              },
+              [
+                el("span", { className: "row-icon" }, [icon("tag", 22)]),
+                el("span", { className: "row-text" }, [
+                  el("span", { className: "row-title", text: conjunto.name }),
+                  el("span", {
+                    className: "row-subtitle",
+                    text: "Conjunto",
+                  }),
+                ]),
+                el("span", { className: "row-chevron" }, [icon("chevron", 20)]),
+              ],
+            ),
+          ]),
+        ),
+      ),
+    ],
+  );
+}
+
+document
+  .getElementById("set-create-photos-pick")
+  .addEventListener("click", () => {
+    document.getElementById("set-create-photos").click();
+  });
+
+document
+  .getElementById("set-create-photos")
+  .addEventListener("change", (event) => {
+    const files = event.currentTarget.files;
+    const label = document.getElementById("set-create-photos-chosen");
+    if (files.length > 0) {
+      label.textContent = photoCountLabel(files.length);
+      label.hidden = false;
+    } else {
+      label.textContent = "";
+      label.hidden = true;
+    }
+  });
+
+document
+  .getElementById("set-create-form")
+  .addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    const pieceIds = [
+      ...form.querySelectorAll('input[name="piece"]:checked'),
+    ].map((input) => Number(input.value));
+    const files = [...document.getElementById("set-create-photos").files];
+
+    if (pieceIds.length === 0) {
+      showError("set-create-error", "Agregá al menos una pieza.");
+      return;
+    }
+    if (files.length > 5) {
+      showError("set-create-error", "El máximo es cinco.");
+      return;
+    }
+
+    clearError("set-create-error");
+    setBusy(button, true);
+    try {
+      const { set } = await createSet({
+        name: document.getElementById("set-create-name").value,
+        folderId: Number(document.getElementById("set-create-folder").value),
+        description: document.getElementById("set-create-description").value,
+        pieceIds,
+        files,
+      });
+      invalidateAll();
+      closeDialog("set-create-sheet");
+      form.reset();
+      toast("Conjunto creado.");
+      if (createContext?.onCreated) {
+        await createContext.onCreated(set);
+      }
+    } catch (error) {
+      showError("set-create-error", error.message);
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+document
+  .getElementById("set-piece-form")
+  .addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!pieceContext) {
+      return;
+    }
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    const value = document.getElementById("set-piece-select").value;
+    if (!value) {
+      return;
+    }
+
+    clearError("set-piece-error");
+    setBusy(button, true);
+    try {
+      await addSetPiece(pieceContext.garment.id, Number(value));
+      invalidateAll();
+      closeDialog("set-piece-sheet");
+      toast("Pieza agregada.");
+      await pieceContext.onChange();
+    } catch (error) {
+      showError("set-piece-error", error.message);
+    } finally {
+      setBusy(button, false);
+    }
+  });

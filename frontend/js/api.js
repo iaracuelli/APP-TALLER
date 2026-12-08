@@ -1,0 +1,272 @@
+// Cliente de la API: devuelve JSON y convierte los errores en textos en español.
+
+async function request(path, { method = "GET", body } = {}) {
+  const options = { method, headers: { Accept: "application/json" } };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+
+  return readResponse(await fetch(path, options));
+}
+
+async function readResponse(response) {
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    const error = new Error(
+      data?.error?.message ?? "No se pudo completar la operación.",
+    );
+    error.code = data?.error?.code;
+    error.counts = data?.counts;
+    error.status = response.status;
+    throw error;
+  }
+
+  return data;
+}
+
+async function sendPhoto(path, method, file) {
+  const body = new FormData();
+  body.append("file", file);
+  return readResponse(
+    await fetch(path, {
+      method,
+      headers: { Accept: "application/json" },
+      body,
+    }),
+  );
+}
+
+export function listBrands() {
+  return request("/api/brands");
+}
+
+export function createBrand(name, type) {
+  return request("/api/brands", { method: "POST", body: { name, type } });
+}
+
+export function renameBrand(id, name) {
+  return request(`/api/brands/${id}`, { method: "PATCH", body: { name } });
+}
+
+export function previewBrandDeletion(id) {
+  return request(`/api/brands/${id}/deletion-preview`);
+}
+
+export function deleteBrand(id, { confirm = false } = {}) {
+  const query = confirm ? "?confirm=true" : "";
+  return request(`/api/brands/${id}${query}`, { method: "DELETE" });
+}
+
+export function listBrandFolders(brandId) {
+  return request(`/api/brands/${brandId}/folders`);
+}
+
+export function openFolder(id, { page = null, withPhotos = false } = {}) {
+  const params = new URLSearchParams();
+  if (page != null) {
+    params.set("page", String(page));
+  }
+  if (withPhotos) {
+    params.set("with_photos", "1");
+  }
+  const query = params.toString();
+  return request(`/api/folders/${id}${query ? `?${query}` : ""}`);
+}
+
+export function createFolder({ name, brandId, parentId }) {
+  const body = { name };
+  if (parentId != null) {
+    body.parent_id = parentId;
+  } else {
+    body.brand_id = brandId;
+  }
+  return request("/api/folders", { method: "POST", body });
+}
+
+export function updateFolder(id, { name, parentId } = {}) {
+  const body = {};
+  if (name !== undefined) {
+    body.name = name;
+  }
+  if (parentId !== undefined) {
+    body.parent_id = parentId;
+  }
+  return request(`/api/folders/${id}`, { method: "PATCH", body });
+}
+
+export function previewFolderDeletion(id) {
+  return request(`/api/folders/${id}/deletion-preview`);
+}
+
+export function deleteFolder(id, { confirm = false } = {}) {
+  const query = confirm ? "?confirm=true" : "";
+  return request(`/api/folders/${id}${query}`, { method: "DELETE" });
+}
+
+export function createGarment({
+  name,
+  folderId,
+  description = "",
+  fabric = "",
+  talles = [],
+}) {
+  return request("/api/garments", {
+    method: "POST",
+    body: {
+      name,
+      folder_id: folderId,
+      description,
+      fabric,
+      talles,
+    },
+  });
+}
+
+export function openGarment(id) {
+  return request(`/api/garments/${id}`);
+}
+
+export function updateGarment(id, { name, description, fabric, talles, folderId } = {}) {
+  const body = {};
+  if (name !== undefined) {
+    body.name = name;
+  }
+  if (description !== undefined) {
+    body.description = description;
+  }
+  if (fabric !== undefined) {
+    body.fabric = fabric;
+  }
+  if (talles !== undefined) {
+    body.talles = talles;
+  }
+  if (folderId !== undefined) {
+    body.folder_id = folderId;
+  }
+  return request(`/api/garments/${id}`, { method: "PATCH", body });
+}
+
+export function previewGarmentDeletion(id) {
+  return request(`/api/garments/${id}/deletion-preview`);
+}
+
+export function deleteGarment(id, { confirm = false } = {}) {
+  const query = confirm ? "?confirm=true" : "";
+  return request(`/api/garments/${id}${query}`, { method: "DELETE" });
+}
+
+export function createVariant(garmentId, { name, file } = {}) {
+  if (file) {
+    const body = new FormData();
+    body.append("name", name);
+    body.append("file", file);
+    return readResponse(
+      fetch(`/api/garments/${garmentId}/variants`, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body,
+      }),
+    );
+  }
+  return request(`/api/garments/${garmentId}/variants`, {
+    method: "POST",
+    body: { name },
+  });
+}
+
+export function updateVariant(id, { name, file } = {}) {
+  if (file) {
+    const body = new FormData();
+    if (name !== undefined) {
+      body.append("name", name);
+    }
+    body.append("file", file);
+    return readResponse(
+      fetch(`/api/variants/${id}`, {
+        method: "PATCH",
+        headers: { Accept: "application/json" },
+        body,
+      }),
+    );
+  }
+  const body = {};
+  if (name !== undefined) {
+    body.name = name;
+  }
+  return request(`/api/variants/${id}`, { method: "PATCH", body });
+}
+
+export function deleteVariant(id, { confirm = false } = {}) {
+  const query = confirm ? "?confirm=true" : "";
+  return request(`/api/variants/${id}${query}`, { method: "DELETE" });
+}
+
+export async function createSet({
+  name,
+  folderId,
+  description = "",
+  pieceIds = [],
+  files = [],
+}) {
+  const body = new FormData();
+  body.append("name", name);
+  body.append("folder_id", String(folderId));
+  body.append("description", description);
+  for (const pieceId of pieceIds) {
+    body.append("piece_ids", String(pieceId));
+  }
+  for (const file of files) {
+    body.append("file", file);
+  }
+  return readResponse(
+    await fetch("/api/sets", {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      body,
+    }),
+  );
+}
+
+export function addSetPiece(setId, garmentId) {
+  return request(`/api/sets/${setId}/pieces`, {
+    method: "POST",
+    body: { garment_id: garmentId },
+  });
+}
+
+export function removeSetPiece(setId, garmentId) {
+  return request(`/api/sets/${setId}/pieces/${garmentId}`, {
+    method: "DELETE",
+  });
+}
+
+export function listGarmentSets(garmentId) {
+  return request(`/api/garments/${garmentId}/sets`);
+}
+
+export function listArchived() {
+  return request("/api/archived");
+}
+
+export function archiveGarment(id) {
+  return request(`/api/garments/${id}/archive`, { method: "POST" });
+}
+
+export function unarchiveGarment(id) {
+  return request(`/api/garments/${id}/unarchive`, { method: "POST" });
+}
+
+export function uploadGarmentPhoto(garmentId, file) {
+  return sendPhoto(`/api/garments/${garmentId}/photos`, "POST", file);
+}
+
+export function replacePhoto(photoId, file) {
+  return sendPhoto(`/api/photos/${photoId}`, "PUT", file);
+}
+
+export function deletePhoto(id, { confirm = false } = {}) {
+  const query = confirm ? "?confirm=true" : "";
+  return request(`/api/photos/${id}${query}`, { method: "DELETE" });
+}
