@@ -62,7 +62,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - RF-30 (evento): CUANDO el usuario pida eliminar una variante, EL SISTEMA pedirá confirmación y, al confirmar, eliminará la variante y su foto si tenía.
 - RF-31 (evento): CUANDO el usuario abra una prenda de tipo prenda, EL SISTEMA mostrará su ficha completa: fotos, descripción, tela, talles y variantes.
 - RF-32 (evento): CUANDO el usuario edite la ficha de una prenda de tipo prenda, EL SISTEMA guardará los cambios y conservará los datos que no modificó; los campos editables son nombre, descripción, tela, talles, fotos y variantes.
-- RF-33 (evento): CUANDO el usuario vacíe un campo opcional de la ficha de una prenda de tipo prenda (descripción, tela, talles o la foto de una variante), EL SISTEMA lo guardará vacío y no borrará la prenda ni cambiará el resto.
+- RF-33 (evento): CUANDO el usuario vacíe un campo opcional de la ficha de una prenda de tipo prenda (descripción, tela, talles o la foto de una variante), EL SISTEMA lo guardará vacío y no borrará la prenda ni cambiará el resto; si al quitar talles alguno tiene stock, pedirá confirmación e informará cuántas unidades se eliminan; si en la misma edición se quitan varios talles con stock, mostrará un solo aviso con la suma de las unidades de todos esos talles, y si el talle o los talles quitados no tienen stock, no pedirá confirmación (spec 002, RF-28).
 - RF-34 (evento): CUANDO el usuario mueva una prenda a otra carpeta, EL SISTEMA la mostrará en la nueva carpeta, dejará de mostrarla en la anterior y conservará su ficha, sus fotos, sus variantes (si las tiene) y sus vínculos con conjuntos; esta regla vale también para un conjunto, que conserva sus piezas.
 - RF-35 (evento): CUANDO el usuario pida eliminar una prenda de tipo prenda, EL SISTEMA pedirá confirmación e informará cuántas variantes y cuántas fotos (incluidas las de las variantes) se eliminarán; al confirmar, eliminará su ficha, sus variantes y sus fotos, y si la prenda es pieza de conjuntos la quitará de todos ellos, que seguirán existiendo; si algún conjunto se queda sin piezas, se avisará (RF-48).
 
@@ -71,7 +71,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 
 **Conjuntos**
 - RF-37 (ubicuo): EL SISTEMA tratará un conjunto como una prenda de tipo `conjunto`: vivirá en una carpeta y tendrá nombre, fotos y descripción, y enlazará prendas ya existentes como piezas, sin copiarlas. Se le aplican las reglas de nombre de una prenda (RF-16, RF-53 a RF-57) y las de sus fotos (RF-18 a RF-25); su ficha se edita según RF-46, se mueve según RF-34, se archiva según RF-50 y se elimina según RF-47.
-- RF-38 (ubicuo): EL SISTEMA no permitirá talles, stock ni variantes en un conjunto: su ficha solo tendrá nombre, descripción y fotos, con el mismo tope de cinco (RF-18) y la misma compresión (RF-20).
+- RF-38 (ubicuo): EL SISTEMA no permitirá talles, stock propio ni variantes en un conjunto: su ficha solo tendrá nombre, descripción y fotos, con el mismo tope de cinco (RF-18) y la misma compresión (RF-20); cuando esté en una marca propia y tenga al menos una pieza de marca propia, mostrará el total calculado de sus piezas propias (spec 002, RF-3).
 - RF-39 (evento): CUANDO el usuario cree un conjunto, EL SISTEMA exigirá nombre, carpeta y al menos una pieza; después el conjunto podrá quedar sin piezas si estas se eliminan (RF-48).
 - RF-40 (ubicuo): EL SISTEMA permitirá que un conjunto enlace piezas de cualquier marca, propia o de terceros.
 - RF-41 (ubicuo): EL SISTEMA permitirá que una misma prenda pertenezca a varios conjuntos a la vez.
@@ -79,7 +79,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - RF-43 (error): SI el usuario intenta agregar a un conjunto una prenda archivada, ENTONCES EL SISTEMA rechazará la operación e informará que primero debe desarchivarla.
 - RF-44 (evento): CUANDO el usuario abra una prenda que forma parte de conjuntos, EL SISTEMA mostrará a qué conjuntos pertenece.
 - RF-45 (evento): CUANDO el usuario abra un conjunto, EL SISTEMA mostrará su ficha (nombre, fotos y descripción) y sus piezas con su foto.
-- RF-46 (evento): CUANDO el usuario edite la ficha de un conjunto, EL SISTEMA permitirá cambiar su nombre, su descripción y sus fotos, conservará las piezas y lo que no modificó, y no ofrecerá talles, stock ni variantes (RF-38).
+- RF-46 (evento): CUANDO el usuario edite la ficha de un conjunto, EL SISTEMA permitirá cambiar su nombre, su descripción y sus fotos, conservará las piezas y lo que no modificó, y no ofrecerá talles, stock propio ni variantes (RF-38).
 - RF-47 (evento): CUANDO el usuario pida eliminar un conjunto, EL SISTEMA pedirá confirmación y, al confirmar, eliminará solo su ficha y sus enlaces, sin eliminar las prendas que lo componían.
 - RF-48 (evento): CUANDO un conjunto quede sin piezas, EL SISTEMA avisará que está vacío y lo conservará hasta que el usuario decida eliminarlo.
 - RF-49 (evento): CUANDO el usuario confirme eliminar una marca o una carpeta con prendas que son piezas de conjuntos, EL SISTEMA las quitará de todos sus conjuntos, que seguirán existiendo; si algún conjunto queda sin piezas, avisará que quedó vacío (RF-48).
@@ -162,7 +162,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 
 ## Criterios de finalización
 - [x] Se puede crear una marca, bajar tres niveles de carpetas y cargar una prenda con cinco fotos y dos variantes.
-- [x] Se puede crear un conjunto como prenda de tipo conjunto en una carpeta, con nombre, fotos y descripción, y sin talles, stock ni variantes.
+- [x] Se puede crear un conjunto como prenda de tipo conjunto en una carpeta, con nombre, fotos y descripción, y sin talles ni variantes ni stock propio.
 - [x] Crear un conjunto sin piezas se rechaza; con una pieza se crea, y al quitarle la última se conserva con aviso de conjunto vacío.
 - [x] Se puede editar, mover y archivar un conjunto como una prenda, y sus piezas no se modifican.
 - [x] Se puede armar un conjunto con piezas de dos marcas distintas, y una misma prenda aparece en dos conjuntos.
@@ -234,12 +234,12 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 | RF-30 | Test: eliminar una variante pide confirmación, borra su foto y deja las demás variantes. |
 | RF-31 | Test: abrir una prenda de tipo prenda muestra fotos, descripción, tela, talles y variantes. |
 | RF-32 | Test: editar nombre, descripción, tela, talles, fotos y variantes; lo no tocado queda igual. |
-| RF-33 | Test: vaciar descripción, tela y talles; la prenda sigue existiendo y el resto no cambia. |
+| RF-33 | Test: vaciar descripción, tela y talles; la prenda sigue existiendo y el resto no cambia; quitar un talle con stock pide confirmación e informa las unidades, varios talles con stock en la misma edición dan un solo aviso con la suma y un talle sin stock se quita sin confirmación (spec 002, RF-28). |
 | RF-34 | Test: mover prenda con fotos, variantes y dos conjuntos; ficha y vínculos se conservan; mover un conjunto conserva sus piezas. |
 | RF-35 | Test: eliminar prenda con 2 variantes y 3 fotos (una de variante): el aviso dice 2 variantes y 3 fotos; tras confirmar no queda nada. |
 | RF-36 | Manual: marca sin carpetas, carpeta vacía y prenda sin fotos muestran texto en español; la prenda sin fotos usa placeholder. |
 | RF-37 | Test: crear un conjunto con nombre, carpeta, fotos y descripción; se guarda como prenda de tipo conjunto y enlaza piezas sin copiarlas. |
-| RF-38 | Test: la ficha de un conjunto no ofrece talles, stock ni variantes; intentar cargarle un talle o una variante se rechaza. |
+| RF-38 | Test: la ficha de un conjunto no ofrece talles ni variantes ni campos de stock propio; intentar cargarle un talle o una variante se rechaza; solo muestra el total calculado de sus piezas propias (spec 002, RF-3). |
 | RF-39 | Test: crear un conjunto sin piezas → error; con una pieza se crea. |
 | RF-40 | Test: conjunto con una pieza de marca propia y una de terceros. |
 | RF-41 | Test: la misma prenda aparece en dos conjuntos. |
@@ -271,7 +271,8 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 | RNF-4 | Manual: recorrer las pantallas y comprobar que todos los textos están en español. |
 
 ## Decisiones tomadas
-- Una prenda está en una sola carpeta; los conjuntos enlazan a sus piezas, sin copiarlas, y un conjunto es una prenda de tipo `conjunto` con nombre, fotos y descripción, pero sin talles, stock ni variantes: así no se duplica nada, el stock sigue viviendo en la prenda y el conjunto se mueve, se edita y se archiva con las mismas reglas que cualquier prenda (RF-34, RF-37, RF-38, RF-44, RF-46).
+- Una prenda está en una sola carpeta; los conjuntos enlazan a sus piezas, sin copiarlas, y un conjunto es una prenda de tipo `conjunto` con nombre, fotos y descripción, pero sin talles ni variantes ni stock propio: así no se duplica nada, el stock sigue viviendo en la prenda y el conjunto se mueve, se edita y se archiva con las mismas reglas que cualquier prenda (RF-34, RF-37, RF-38, RF-44, RF-46).
+- Un conjunto no tiene stock propio, pero muestra, cuando está en una marca propia y tiene al menos una pieza propia, un total calculado como el mínimo de los totales de sus piezas propias (spec 002): es un dato de consulta, no un stock que se edite, y así el conjunto no necesita un modelo aparte (RF-38).
 - Un conjunto se puede archivar porque es una prenda y le aplica la regla general: hacer una excepción obligaría a mantener dos formas de ocultar lo mismo. Archivar un conjunto no archiva sus piezas, y archivar una pieza no archiva el conjunto, porque el conjunto y la pieza son fichas independientes (RF-50, RF-51, RF-52).
 - Conjuntos flexibles: mínimo una pieza al crear, piezas de cualquier marca, una prenda en varios conjuntos y sin conjuntos dentro de conjuntos. Un conjunto vacío no aporta información, las piezas de otras marcas son habituales en un look, una prenda se reusa en varias combinaciones y el no anidar evita ciclos y conteos confusos (RF-39 a RF-42, RF-48).
 - Pieza eliminada: se la quita de todos sus conjuntos y el conjunto sigue existiendo, avisando si queda vacío; la decisión fue borrar la prenda, no el conjunto. Lo mismo vale cuando la pieza desaparece porque se elimina su marca o su carpeta (RF-35, RF-48, RF-49). Pieza archivada: se sigue viendo marcada dentro del conjunto, porque la combinación ya estaba cargada, pero no se puede sumar a conjuntos nuevos para no armar looks con prendas fuera de uso (RF-43, RF-52).

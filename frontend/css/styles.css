@@ -32,6 +32,12 @@
   --tag-neutral-ink: #4a423d;
   --tag-conjunto-bg: #ede7f3;
   --tag-conjunto-ink: #4b3a66;
+  --tag-stock-ok-bg: #e1eee5;
+  --tag-stock-ok-ink: #2f5a41;
+  --tag-stock-low-bg: #fbebc8;
+  --tag-stock-low-ink: #6e4700;
+  --tag-stock-none-bg: #f8dede;
+  --tag-stock-none-ink: #8e2a2a;
 }
 
 * {
@@ -594,6 +600,28 @@ select {
   color: var(--tag-conjunto-ink);
 }
 
+.tag-stock-ok {
+  background: var(--tag-stock-ok-bg);
+  color: var(--tag-stock-ok-ink);
+}
+
+.tag-stock-low {
+  background: var(--tag-stock-low-bg);
+  color: var(--tag-stock-low-ink);
+}
+
+.tag-stock-none {
+  background: var(--tag-stock-none-bg);
+  color: var(--tag-stock-none-ink);
+}
+
+.row-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 2px;
+}
+
 /* Inicio */
 
 .home-summary {
@@ -848,6 +876,7 @@ select {
 
 .garment-meta {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 8px;
 }
@@ -991,6 +1020,126 @@ select {
 
 .garment-actions button {
   min-height: 48px;
+}
+
+/* Tabla de stock */
+
+.stock-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+}
+
+.stock-total {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.stock-tag-slot {
+  display: inline-flex;
+}
+
+.stock-scroll {
+  max-width: 100%;
+  margin-top: 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.stock-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.stock-table th,
+.stock-table td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--card-line);
+  text-align: center;
+}
+
+.stock-table thead th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stock-table tbody th {
+  max-width: 120px;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.stock-table tr:last-child th,
+.stock-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.stock-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 96px;
+  background: var(--surface);
+  box-shadow: 1px 0 0 var(--card-line);
+}
+
+.stock-table thead th:first-child {
+  z-index: 2;
+}
+
+.stock-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.stock-step {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 20px;
+}
+
+.stock-table input.stock-input {
+  width: 56px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.stock-error {
+  margin-top: 10px;
+}
+
+.detail-tag {
+  display: inline-flex;
+  margin-left: 8px;
+  vertical-align: middle;
 }
 
 /* Miniaturas */

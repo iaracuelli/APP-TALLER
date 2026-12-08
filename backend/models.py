@@ -94,6 +94,42 @@ class Variant(db.Model):
     )
 
 
+class Stock(db.Model):
+    """Cantidad por prenda, variante (o «Sin variante») y talle (RF-2).
+
+    `variante_key` vale 0 para la fila «Sin variante»; si hay variante, es su id.
+    Así el índice único controla los dos casos aunque `variante_id` sea NULL.
+    """
+
+    __tablename__ = "stock"
+
+    id = db.Column(db.Integer, primary_key=True)
+    prenda_id = db.Column(
+        db.Integer, db.ForeignKey("prenda.id"), nullable=False, index=True
+    )
+    variante_id = db.Column(
+        db.Integer, db.ForeignKey("variante.id"), nullable=True, index=True
+    )
+    variante_key = db.Column(db.Integer, nullable=False, default=0)
+    talle = db.Column(db.Integer, nullable=False)
+    cantidad = db.Column(db.Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "prenda_id",
+            "variante_key",
+            "talle",
+            name="uq_stock_prenda_variante_talle",
+        ),
+        db.CheckConstraint("cantidad >= 0", name="ck_stock_cantidad"),
+        db.CheckConstraint(
+            "(variante_id IS NULL AND variante_key = 0)"
+            " OR (variante_id IS NOT NULL AND variante_key = variante_id)",
+            name="ck_stock_variante",
+        ),
+    )
+
+
 class Photo(db.Model):
     """Foto de una prenda o de una variante; exactamente un dueño (RF-18)."""
 

@@ -12,6 +12,7 @@ import {
   renderView,
   setBusy,
   setShell,
+  stockTag,
   toast,
 } from "../ui.js";
 
@@ -25,6 +26,7 @@ function kindLabel(kind) {
 function archivedRow(garment) {
   const path = (garment.path || []).join(" > ");
   const subtitle = [kindLabel(garment.kind), path].filter(Boolean).join(" · ");
+  const stock = stockTag(garment.stock);
 
   return el("li", {}, [
     el("div", { className: "list-row" }, [
@@ -41,6 +43,7 @@ function archivedRow(garment) {
           el("span", { className: "row-text" }, [
             el("span", { className: "row-title", text: garment.name }),
             el("span", { className: "row-subtitle", text: subtitle }),
+            stock ? el("span", { className: "row-tags" }, [stock]) : null,
           ]),
           el("span", { className: "row-chevron" }, [icon("chevron", 20)]),
         ],

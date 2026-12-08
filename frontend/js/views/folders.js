@@ -36,6 +36,8 @@ import {
   setBusy,
   setShell,
   showError,
+  stockQuantityLabel,
+  stockTag,
   thumbnail,
   toast,
 } from "../ui.js";
@@ -144,6 +146,8 @@ function folderRow(snapshot, folder) {
 }
 
 function garmentRow(garment, path) {
+  const stock = stockTag(garment.stock);
+
   return el("li", {}, [
     el(
       "a",
@@ -156,6 +160,7 @@ function garmentRow(garment, path) {
         el("span", { className: "row-text" }, [
           el("span", { className: "row-title", text: garment.name }),
           el("span", { className: "row-subtitle", text: path }),
+          stock ? el("span", { className: "row-tags" }, [stock]) : null,
         ]),
         el("span", { className: "row-chevron" }, [icon("chevron", 20)]),
       ],
@@ -449,13 +454,18 @@ function deletionMessage(folder, counts) {
   const add = (amount, singular, plural) =>
     `${amount} ${amount === 1 ? singular : plural}`;
 
+  const stock = counts.stock || 0;
   const parts = [
     add(counts.folders, "subcarpeta", "subcarpetas"),
     add(counts.garments, "prenda", "prendas"),
     add(counts.variants, "variante", "variantes"),
     add(counts.photos, "foto", "fotos"),
   ];
-  const total = counts.folders + counts.garments + counts.variants + counts.photos;
+  if (stock > 0) {
+    parts.push(stockQuantityLabel(stock));
+  }
+  const total =
+    counts.folders + counts.garments + counts.variants + counts.photos + stock;
 
   if (total === 0) {
     return `¿Eliminar «${folder.name}»? La carpeta está vacía: ${parts.join(", ")}. Igual hay que confirmar.`;

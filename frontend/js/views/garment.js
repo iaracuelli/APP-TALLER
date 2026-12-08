@@ -8,9 +8,11 @@ import {
   deleteVariant,
   listGarmentSets,
   previewGarmentDeletion,
+  previewVariantDeletion,
   replacePhoto,
   unarchiveGarment,
   updateGarment,
+  updateStock,
   updateVariant,
   uploadGarmentPhoto,
 } from "../api.js";
@@ -32,6 +34,8 @@ import {
   setBusy,
   setShell,
   showError,
+  stockQuantityLabel,
+  stockTag,
   tag,
   thumbnail,
   toast,
@@ -297,6 +301,238 @@ function variantsBlock(garment) {
   );
 }
 
+function quantityLabel(quantity) {
+  return `${quantity} ${quantity === 1 ? "unidad" : "unidades"}`;
+}
+
+function cellKey(variantId, talle) {
+  return `${variantId === null || variantId === undefined ? "none" : variantId}:${talle}`;
+}
+
+function refreshStock(stock, garmentId) {
+  if (!data || data.garment.id !== garmentId) {
+    return;
+  }
+  if (data.stock) {
+    data.stock = { ...data.stock, ...stock };
+  }
+
+  const previous = document.querySelector("[data-stock-header]");
+  const fresh = stockTag(stock);
+  if (previous && fresh) {
+    fresh.dataset.stockHeader = "";
+    previous.replaceWith(fresh);
+  }
+
+  const total = document.querySelector("[data-stock-total]");
+  if (total) {
+    total.textContent = quantityLabel(stock.total);
+  }
+
+  const labelSlot = document.querySelector("[data-stock-label]");
+  if (labelSlot) {
+    labelSlot.replaceChildren(stockTag(stock));
+  }
+
+  invalidateAll();
+}
+
+function stockCell(garment, row, size, quantity, errorBox) {
+  let saved = quantity;
+  let requestId = 0;
+
+  const input = el("input", {
+    className: "stock-input",
+    attrs: {
+      type: "text",
+      inputmode: "numeric",
+      autocomplete: "off",
+      name: `stock-${row.id ?? "sin-variante"}-${size}`,
+      value: String(quantity),
+      "aria-label": `Cantidad de ${row.name} en talle ${size}`,
+    },
+  });
+
+  const persist = async (raw) => {
+    const current = ++requestId;
+    try {
+      const result = await updateStock(garment.id, {
+        variantId: row.id,
+        talle: size,
+        cantidad: raw,
+      });
+      if (current !== requestId) {
+        return;
+      }
+      saved = result.cell.cantidad;
+      input.value = String(saved);
+      errorBox.hidden = true;
+      refreshStock(result.stock, garment.id);
+    } catch (error) {
+      if (current !== requestId) {
+        return;
+      }
+      input.value = String(saved);
+      errorBox.textContent = error.message;
+      errorBox.hidden = false;
+    }
+  };
+
+  const step = (delta) => {
+    const typed = input.value.trim();
+    const base = /^\d+$/.test(typed) ? Number(typed) : saved;
+    const next = Math.max(0, base + delta);
+    input.value = String(next);
+    persist(next);
+  };
+
+  input.addEventListener("change", () => persist(input.value));
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      input.blur();
+    }
+  });
+
+  return el("td", {}, [
+    el("div", { className: "stock-cell" }, [
+      el("button", {
+        className: "stock-step",
+        attrs: {
+          type: "button",
+          "aria-label": `Restar uno a ${row.name} en talle ${size}`,
+        },
+        text: "−",
+        onClick: () => step(-1),
+      }),
+      input,
+      el("button", {
+        className: "stock-step",
+        attrs: {
+          type: "button",
+          "aria-label": `Sumar uno a ${row.name} en talle ${size}`,
+        },
+        text: "+",
+        onClick: () => step(1),
+      }),
+    ]),
+  ]);
+}
+
+function stockTable(garment, rows, sizes, quantities, errorBox) {
+  return el("table", { className: "stock-table" }, [
+    el("thead", {}, [
+      el("tr", {}, [
+        el("th", { attrs: { scope: "col" }, text: "Variante" }),
+        ...sizes.map((size) =>
+          el("th", { attrs: { scope: "col" }, text: String(size) }),
+        ),
+      ]),
+    ]),
+    el(
+      "tbody",
+      {},
+      rows.map((row) =>
+        el("tr", {}, [
+          el("th", { attrs: { scope: "row" }, text: row.name }),
+          ...sizes.map((size) =>
+            stockCell(
+              garment,
+              row,
+              size,
+              quantities.get(cellKey(row.id, size)) ?? 0,
+              errorBox,
+            ),
+          ),
+        ]),
+      ),
+    ),
+  ]);
+}
+
+function stockBlock(garment, stock) {
+  const sizes = garment.talles || [];
+  const variants = garment.variants || [];
+  const savedRows = stock.rows || [];
+
+  // Con variantes, «Sin variante» solo se muestra si ya tiene filas guardadas.
+  // Sin variantes siempre se ofrece la fila para poder cargar el stock por talle.
+  const rows = variants.map((variant) => ({
+    id: variant.id,
+    name: variant.name,
+  }));
+  if (variants.length === 0 || savedRows.some((row) => row.variant_id === null)) {
+    rows.push({ id: null, name: "Sin variante" });
+  }
+
+  const quantities = new Map();
+  for (const row of savedRows) {
+    quantities.set(cellKey(row.variant_id, row.talle), row.cantidad);
+  }
+
+  const errorBox = el("p", {
+    className: "error stock-error",
+    attrs: { role: "alert", hidden: true },
+  });
+
+  return el(
+    "section",
+    {
+      className: "card stock-block",
+      attrs: { "aria-labelledby": "stock-title" },
+    },
+    [
+      el("div", { className: "section-head" }, [
+        el("p", {
+          className: "section-label",
+          attrs: { id: "stock-title" },
+          text: "Stock",
+        }),
+        el("div", { className: "stock-state" }, [
+          el("span", {
+            className: "stock-total",
+            dataset: { stockTotal: "" },
+            text: quantityLabel(stock.total),
+          }),
+          el(
+            "span",
+            { className: "stock-tag-slot", dataset: { stockLabel: "" } },
+            [stockTag(stock)],
+          ),
+        ]),
+      ]),
+      sizes.length === 0
+        ? el("p", {
+            className: "empty-inline",
+            text: "Primero agregá talles en la ficha para poder cargar el stock.",
+          })
+        : el(
+            "div",
+            {
+              className: "stock-scroll",
+              attrs: { role: "region", "aria-label": "Tabla de stock" },
+            },
+            [stockTable(garment, rows, sizes, quantities, errorBox)],
+          ),
+      sizes.length === 0 ? null : errorBox,
+    ],
+  );
+}
+
+function setStockRow(stock) {
+  return el("div", { className: "detail-row" }, [
+    el("dt", { text: "Stock calculado" }),
+    el("dd", {}, [
+      el("span", {
+        text: `Se pueden armar ${stock.total} ${
+          stock.total === 1 ? "conjunto completo" : "conjuntos completos"
+        }.`,
+      }),
+      el("span", { className: "detail-tag" }, [stockTag(stock)]),
+    ]),
+  ]);
+}
+
 function render() {
   const { garment } = data;
   const isSet = garment.kind === "conjunto";
@@ -308,7 +544,8 @@ function render() {
           garment.description || "Sin descripción.",
           "detail-description",
         ),
-      ]
+        data.stock ? setStockRow(data.stock) : null,
+      ].filter(Boolean)
     : [
         detailRow("Tela", garment.fabric || "Sin tela."),
         detailRow(
@@ -371,6 +608,11 @@ function render() {
     }),
   ]);
 
+  const headerStock = stockTag(data.stock);
+  if (headerStock) {
+    headerStock.dataset.stockHeader = "";
+  }
+
   renderView(
     el("article", { className: "garment" }, [
       photoStrip(garment),
@@ -378,12 +620,14 @@ function render() {
         el("div", { className: "garment-meta" }, [
           tag(kindLabel(garment.kind), kindTone(garment.kind)),
           garment.archived ? tag("Archivada", "tecnica") : null,
+          headerStock,
         ]),
         el("h2", { className: "garment-name", text: garment.name }),
         el("p", { className: "path", text: (data.path || []).join(" > ") }),
       ]),
       details,
       isSet ? renderSetPieces(garment, { onChange: reload }) : variantsBlock(garment),
+      isSet ? null : data.stock?.editable ? stockBlock(garment, data.stock) : null,
       isSet ? null : renderMemberships(data.sets),
       actions,
     ]),
@@ -535,18 +779,27 @@ function openVariantPhotoDelete(variant) {
   });
 }
 
-function openVariantDelete(variant) {
-  const extra = variant.photo ? " y su foto" : "";
-  confirmAction({
-    title: "Eliminar variante",
-    message: `¿Eliminar la variante «${variant.name}»${extra}? Se borrará definitivamente.`,
-    confirmLabel: "Eliminar variante",
-    onConfirm: async () => {
-      await deleteVariant(variant.id, { confirm: true });
-      invalidateAll();
-      await reload();
-    },
-  });
+async function openVariantDelete(variant) {
+  try {
+    const { counts } = await previewVariantDeletion(variant.id);
+    const extra = variant.photo ? " y su foto" : "";
+    const stock =
+      counts.stock > 0
+        ? ` Se ${counts.stock === 1 ? "eliminará" : "eliminarán"} ${stockQuantityLabel(counts.stock)}.`
+        : "";
+    confirmAction({
+      title: "Eliminar variante",
+      message: `¿Eliminar la variante «${variant.name}»${extra}?${stock} Se borrará definitivamente.`,
+      confirmLabel: "Eliminar variante",
+      onConfirm: async () => {
+        await deleteVariant(variant.id, { confirm: true });
+        invalidateAll();
+        await reload();
+      },
+    });
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 function deletionMessage(garment, counts) {
@@ -557,7 +810,9 @@ function deletionMessage(garment, counts) {
   if (garment.kind === "conjunto") {
     return `¿Eliminar «${garment.name}»? Se eliminarán ${photos}. Las piezas no se borran.`;
   }
-  return `¿Eliminar «${garment.name}»? Se eliminarán ${variants} y ${photos}.`;
+  const stock =
+    counts.stock > 0 ? ` y ${stockQuantityLabel(counts.stock)}` : "";
+  return `¿Eliminar «${garment.name}»? Se eliminarán ${variants}, ${photos}${stock}.`;
 }
 
 async function openGarmentDelete() {
@@ -634,19 +889,35 @@ document
     clearError("garment-edit-error");
     setBusy(button, true);
 
-    try {
-      await updateGarment(data.garment.id, {
-        name: document.getElementById("garment-edit-name").value,
-        description: document.getElementById("garment-edit-description").value,
-        fabric: document.getElementById("garment-edit-fabric").value,
-        talles: parseSizes(document.getElementById("garment-edit-sizes").value),
-        folderId: Number(document.getElementById("garment-edit-folder").value),
-      });
+    const payload = {
+      name: document.getElementById("garment-edit-name").value,
+      description: document.getElementById("garment-edit-description").value,
+      fabric: document.getElementById("garment-edit-fabric").value,
+      talles: parseSizes(document.getElementById("garment-edit-sizes").value),
+      folderId: Number(document.getElementById("garment-edit-folder").value),
+    };
+
+    const save = async (confirm = false) => {
+      await updateGarment(data.garment.id, { ...payload, confirm });
       invalidateAll();
       closeDialog("garment-edit-sheet");
       await reload();
+    };
+
+    try {
+      await save();
     } catch (error) {
-      showError("garment-edit-error", error.message);
+      if (error.code === "CONFIRMATION_REQUIRED" && error.counts?.stock > 0) {
+        const stock = stockQuantityLabel(error.counts.stock);
+        confirmAction({
+          title: "Quitar talles con stock",
+          message: `Se ${error.counts.stock === 1 ? "eliminará" : "eliminarán"} ${stock} al quitar esos talles. ¿Querés continuar?`,
+          confirmLabel: "Quitar talles",
+          onConfirm: () => save(true),
+        });
+      } else {
+        showError("garment-edit-error", error.message);
+      }
     } finally {
       setBusy(button, false);
     }

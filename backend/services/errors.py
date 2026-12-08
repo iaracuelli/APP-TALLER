@@ -93,3 +93,24 @@ PHOTO_NOT_FOUND = Error("PHOTO_NOT_FOUND", "no existe la foto", 404)
 PHOTO_FILE_DELETE_FAILED = Error(
     "PHOTO_FILE_DELETE_FAILED", "no se pudo borrar el archivo de la foto", 500
 )
+STOCK_NEGATIVE = Error("STOCK_NEGATIVE", "el stock no puede ser negativo")
+STOCK_DECIMAL = Error("STOCK_DECIMAL", "el stock debe ser un número entero")
+STOCK_NOT_A_NUMBER = Error("STOCK_NOT_A_NUMBER", "debe escribir un número entero")
+STOCK_EMPTY = Error("STOCK_EMPTY", "debe escribir un número entero")
+STOCK_ON_SET = Error("STOCK_ON_SET", "un conjunto no admite stock")
+STOCK_ON_THIRD_PARTY = Error(
+    "STOCK_ON_THIRD_PARTY", "las marcas de terceros no llevan stock"
+)
+STOCK_UNKNOWN_SIZE = Error(
+    "STOCK_UNKNOWN_SIZE", "el talle no está en la ficha de la prenda"
+)
+STOCK_UNKNOWN_VARIANT = Error(
+    "STOCK_UNKNOWN_VARIANT", "la variante no pertenece a la prenda"
+)
+STOCK_NO_UNVARIANT_ROW = Error(
+    "STOCK_NO_UNVARIANT_ROW", "la fila «Sin variante» no existe"
+)
+STOCK_TO_THIRD_PARTY = Error(
+    "STOCK_TO_THIRD_PARTY",
+    "primero debe dejar el stock en 0 para mover a una marca de terceros",
+)

@@ -3,46 +3,41 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas: resume o elimina lo qu
 
 ## Estado actual
 - T0–T10 implementadas y primera ronda de correcciones de la validación aplicada; quedan pendientes RF-63 (zoom con dos dedos), RNF-2 y RF-21 (cámara/galería) en el Android real.
-- Backend: Flask + SQLite; marcas, carpetas, prendas, talles, fotos (compresión 1600 px, cupo 5), variantes con foto, conjuntos con piezas y archivo. `pytest` en verde: 180 tests.
-- T9: `GET /api/folders/<id>` pagina de a 24 (`?page=`, `pagination`, `?with_photos=1`); la lista usa lazy y «Ver más prendas». Medición local en `docs/performance-t9.md`.
-- T10: visor en `<dialog>` (`photo-viewer.js`) que abre con `showModal()`, cierra, pasa de foto solo si hay más de una y amplía con dos dedos con Pointer Events + `transform` (1–4). Usa la `url` guardada de hasta 1600 px, sin backend nuevo ni miniatura.
-- Frontend: PWA sin frameworks ni build; router por hash, vistas en `frontend/js/views/`, `ui.js` (shell, íconos, hojas, confirmación) y `data.js` (caché y conteos).
+- Spec 002 completa: T0–T4 (tabla `stock`, servicio puro, API de la celda, estado en ficha/listas/conjuntos, pérdidas/movimiento y pantalla de stock). Avisos de pérdida RF-27 a RF-30 corregidos en la interfaz.
+- Backend: Flask + SQLite; marcas, carpetas, prendas, talles, fotos, variantes, conjuntos, archivo y stock por celda. `pytest` en verde: 259 tests.
+- T9: carpeta paginada de a 24 con `pagination` y `?with_photos=1`; T10: visor en `<dialog>` con paso de fotos, zoom de dos dedos y la `url` guardada de hasta 1600 px.
+- Frontend: PWA sin frameworks ni build; router por hash, vistas en `frontend/js/views/`, `ui.js` (shell, íconos, hojas, `stockTag`) y `data.js` (caché y conteos).
 - Rutas: Inicio `#/`, Marcas `#/marcas`, marca `#/marcas/<id>`, carpeta `#/marcas/<id>/carpeta/<id>`, ficha `#/prendas/<id>` (sirve prendas y conjuntos), Archivadas `#/archivadas`.
-- Interfaz a 390 px sin scroll horizontal, textos en español, fuentes locales en `frontend/fonts` (Fraunces 600 e Inter variable), sin CDN.
-- Hojas que suben para marca/carpeta/prenda/conjunto/variante, hoja de acciones y diálogo centrado de confirmación. Barra inferior solo con Inicio y Marcas.
-- «Archivar»/«Desarchivar» activo en la ficha; la vista Archivadas lista nombre, tipo y ruta, y desarchiva en el lugar. Inicio tiene acceso a Archivadas. La ficha de una archivada vuelve a `#/archivadas`.
-- La base local tiene datos de demo (3 marcas, carpetas, 6 prendas, fotos y variantes); se puede borrar `backend/taller.db` y `uploads/` para empezar de cero.
+- Interfaz a 390 px sin scroll horizontal, textos en español, fuentes locales, hojas que suben, diálogo de confirmación y barra inferior solo con Inicio y Marcas.
 
 ## Decisiones (y por qué)
 - Un conjunto es una fila de `prenda` con `kind = conjunto`: reutiliza fotos, ficha, mover y eliminar sin tablas nuevas. Se crea solo por `POST /api/sets`, que exige ≥1 pieza.
-- `pieza_conjunto` (`conjunto_id`, `pieza_id`, `position`, único por par) enlaza prendas sin copiarlas: la pieza sigue viviendo en su carpeta. `sets.py` es puro (`can_link`, `remove_piece_result`).
-- Al borrar prendas/marcas/carpetas se borran sus enlaces y la respuesta agrega `emptied_sets` (solo si hay conjuntos vaciados, para no romper los tests que esperan `{"deleted": True}`). Los conjuntos no se borran solos. La UI muestra un toast con los nombres antes de navegar.
-- Si un archivo de foto no se puede borrar en una baja masiva, la fila se borra igual y la respuesta agrega `photo_file_errors` (lista de archivos): preferible un huérfano avisado a una baja a medias.
-- Un conjunto no admite `fabric` en `PATCH` (`SET_FABRIC`). La ruta de la interfaz usa `>` (ficha, migas, opciones y Archivadas) y los inputs de foto no llevan `capture`, para ofrecer cámara o galería.
-- Un conjunto no lleva talles, stock ni variantes: la API responde `SET_TALLES`/`SET_VARIANTS` y la ficha no muestra esos bloques. Una pieza no puede ser conjunto ni estar archivada.
-- T6 no tocó el backend: Inicio y los conteos se componen con los endpoints existentes y caché en `data.js`.
-- Árbol por `parent_id`; raíz = carpeta sin padre; unicidad por `(parent_id, name_key)` y en raíz `(brand_id, name_key)`. `tree.py` es puro (rutas, subárboles, ciclos, conteos).
-- Borrado manual de hijos a padres (enlaces → fotos → variantes → talles → prendas → carpetas); los conteos incluyen variantes y fotos de variantes.
-- `foto` tiene un solo dueño por `CHECK` (prenda o variante); cupo 5 solo para fotos de prenda. Compresión con EXIF y temporal + `os.replace`; el original intacto.
-- Diseño de `docs/design.md`: fondo `#FBF7F2`, texto `#2A2421`, acento `#9A3B5A`, peligro `#9B2C2C`, Fraunces/Georgia + Inter, radios 16/14/12/10, foco 2 px, botones 44/48 px.
-- Tira de fotos: tarjeta de 210 px y miniatura de variante de 56 px; «Quitar» (no «Quitar foto») para que no se parta en dos líneas. La tira scrollea sola; la página no.
-- Visor sin backend: la foto de prenda y la miniatura de variante van dentro de un botón que abre el visor con la misma `url` guardada; no hay endpoint de miniatura (contrato en `test_photos_api.py`). El zoom usa `touch-action: none` solo en la imagen y `transform`, no `pinch-zoom`, para no ampliar el layout de 390 px.
-- No se ofrece archivar en marcas ni carpetas (RF-51).
-- Archivo solo de prendas/conjuntos: `POST /api/garments/<id>/archive|unarchive` (idempotentes) y `GET /api/archived` con resumen y ruta. La carpeta ya filtra `archived=False`; archivar un conjunto o una pieza no cambia el estado del otro.
-- Una pieza archivada sigue en sus conjuntos y se ve con la etiqueta «Archivada» de `sets.js`; no se puede enlazar a un conjunto nuevo hasta desarchivarla (RF-43, RF-52).
-- Las rutas `/api/...` inexistentes responden 404 aunque el método no coincida: el catch-all estático de Flask devolvía 405 para POST a marcas/carpetas.
-- Paginación de carpeta: 24 fijas, `page` 1-based y `pagination` `{page, per_page, total, has_more, next_page}`. `with_photos=1` agrega `photo` a cada resumen; sin ese parámetro el contrato viejo de 4 campos queda intacto.
-- `data.js` guarda la página 1 y el `total` por carpeta (los conteos no dependen de tenerlas todas); Home recorre las páginas restantes y la carpeta usa «Ver más» incremental.
-- RNF-3: crear la app dos veces sobre la misma base y `uploads/` no borra nada; `test_restarting_with_data_keeps_everything` lo prueba con marca, carpeta, prenda, foto y conjunto.
+- `pieza_conjunto` enlaza prendas sin copiarlas; `sets.py` es puro. Al borrar prendas/marcas/carpetas se borran sus enlaces y la respuesta agrega `emptied_sets` y `photo_file_errors` si hubo.
+- Un conjunto no admite `fabric`, talles ni variantes; no tiene stock editable (solo el calculado). Una pieza no puede ser conjunto ni estar archivada. La ruta usa `>` y los inputs de foto no llevan `capture`.
+- Stock (002): `stock` usa `variante_key` (0 = «Sin variante») dentro del único `(prenda_id, variante_key, talle)`; `talle` guarda el número; `stock.py` es puro y da total, estado (0 / 1–6 / 7+), etiquetas, mínimo de conjuntos y pérdidas.
+- Ficha y listas: la ficha agrega `stock` en la raíz (`{rows, total, state, label, editable}`; terceros `rows: []`/`ficha_tecnica`/`editable: false`). Carpetas y archivadas agregan solo `{total, state, label}` en cada prenda; un conjunto da el mínimo de sus piezas propias (archivadas incluidas) o `null` sin piezas propias, vacío o en terceros.
+- Cálculo en bloque (T2): `_stock_totals` y `_set_totals` hacen una consulta agregada por página; ficha, carpeta y archivadas comparten `stock.summary` y `STATE_LABELS`. Cota `<= 11` consultas en `test_performance.py`.
+- `PUT /api/garments/<id>/stock` guarda `{variant_id|null, talle, cantidad}` y devuelve `{cell, stock: {total, state, label}}`; valida prenda → marca propia → talle de la ficha → variante → `normalize_quantity`.
+- «Sin variante» solo se crea con el primer guardado > 0 sin variantes; guardar 0 no crea fila pero deja en 0 la existente; con variantes ya no se crea (`STOCK_NO_UNVARIANT_ROW`). Renombrar, archivar y agregar talles/variantes no mueven el stock.
+- Pérdidas (T3): previews informan `counts.stock`; sin `?confirm=true` todo responde 409 y no borra. Mover a terceros con stock > 0 → `STOCK_TO_THIRD_PARTY`; las carpetas nunca cambian de marca (`FOLDER_OTHER_BRAND`).
+- Avisos de pérdida en la interfaz: `ui.stockQuantityLabel` unifica «N unidades de stock»; variante usa su preview (sin «Sin variante»), prenda/marca/carpeta suman `counts.stock`, y quitar talles usa el 409 con `counts.stock` para un único diálogo y reintenta `PATCH ?confirm=true`. Cancelar no cambia nada.
+- Pantalla (T4): la tabla arma filas = variantes + «Sin variante» (se muestra siempre si no hay variantes, para poder cargar) y columnas = talles ascendentes. La primera columna es `position: sticky`; el scroll queda dentro de `.stock-scroll`. Celda = `−`, input `inputmode="numeric"` y `+`, 44 px; guarda al `change`/Enter o al tocar los botones, sin confirmación, y actualiza total, etiqueta y tag del encabezado sin recargar.
+- Pantalla (T4): `ui.stockTag(stock)` usa `state`/`label` del backend (no recalcula); tonos `stock-ok`/`stock-low`/`stock-none`/`tecnica` con los colores de `docs/design.md`. Conjunto: fila «Stock calculado» con «Se pueden armar N conjuntos completos»; terceros: «Ficha técnica» sin tarjeta.
+- Diseño: fondo `#FBF7F2`, texto `#2A2421`, acento `#9A3B5A`, peligro `#9B2C2C`, Fraunces/Inter, radios 16/14/12/10, foco 2 px, botones 44/48 px.
+- Archivar conserva stock; las rutas `/api/...` inexistentes dan 404; RNF-3 probado reiniciando sobre la misma base, ahora también con talles, variante y cantidades.
+- Árbol por `parent_id`; raíz = carpeta sin padre; unicidad por `(parent_id, name_key)` y en raíz `(brand_id, name_key)`. `foto` tiene un solo dueño por `CHECK`; compresión con EXIF y `os.replace`.
 
 ## Aprendizajes y errores a evitar
-- `chrome-devtools resize_page` queda en 500 px: usar `emulate({viewport: "390x844x3,mobile,touch"})`.
-- PowerShell 5 `Invoke-RestMethod` manda JSON en latin-1: sembrar texto con tilde con Python/`urllib` en UTF-8.
-- Input file oculto accionado por un botón: `aria-hidden` y `tabindex="-1"` para no duplicarlo en accesibilidad.
-- Pillow: `ImageOps.exif_transpose` antes de redimensionar; si no, la foto de cámara queda girada.
-- Un 404 de `/favicon.ico` en consola no es un bug de la vista.
+- `chrome-devtools resize_page` queda en 500 px: usar `emulate({viewport: "390x844x3,mobile,touch"})`; el render async de la vista necesita esperar antes de leer el DOM.
+- La ficha devuelve `stock` en la raíz de la respuesta (`data.stock`); en Inicio cada prenda llega con el detalle completo. Las listas de carpeta y archivadas sí traen `garment.stock`.
+- No duplicar la lógica de estado en JS: usar `state`/`label`. Tras guardar una celda, invalidar `data.js` para que la próxima visita no muestre el total viejo.
+- PowerShell 5 `Invoke-RestMethod` manda JSON en latin-1: sembrar texto con tilde con Python en UTF-8.
 - Un `await` dentro de una función normal rompe el módulo entero: revisar con `node --check` antes de probar en el navegador.
-- `ui.el` no aplica `id` si viene como prop suelta: va dentro de `attrs` (por eso fallaba `#garment-list`).
+- `ui.el` no aplica `id` si viene como prop suelta: va dentro de `attrs`.
+- SQLite: el CHECK de coherencia de stock debe exigir `variante_key = variante_id`; comparar solo con `IS NULL` deja claves incoherentes.
+- Las etiquetas de estado viven solo en `stock.STATE_LABELS`; los `counts` de prenda/marca/carpeta incluyen `stock` y todo test que compare el dict exacto debe traer la clave.
+- Los avisos de stock deben leer `counts.stock`; no recalcular ni mostrar 0. El diálogo de quitar talles se abre encima de la hoja de edición y cancelar deja todo intacto.
 
 ## Próximos pasos
-- Pendiente en el Android real: RF-63 (zoom con dos dedos), RNF-2 (500 prendas con Wi-Fi) y RF-21 (cámara/galería). El resto de T9 y T10 está cubierto por tests y la vista a 390 px.
+- Spec 002 cerrada; sigue la 003 (búsqueda y chips de stock).
+- Pendiente en el Android real: RF-63 (zoom con dos dedos), RNF-2 (500 prendas con Wi-Fi) y RF-21 (cámara/galería).

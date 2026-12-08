@@ -2,7 +2,15 @@
 
 import pytest
 
-EMPTY_COUNTS = {"folders": 0, "garments": 0, "variants": 0, "photos": 0}
+from backend.models import Stock
+
+EMPTY_COUNTS = {
+    "folders": 0,
+    "garments": 0,
+    "variants": 0,
+    "photos": 0,
+    "stock": 0,
+}
 
 
 def create_brand(client, name="Taller", brand_type="propia"):
@@ -36,6 +44,24 @@ def open_brand(client, brand_id):
 
 def names(items):
     return [item["name"] for item in items]
+
+
+def create_garment(client, name, folder_id, *, talles=()):
+    response = client.post(
+        "/api/garments",
+        json={"name": name, "folder_id": folder_id, "talles": list(talles)},
+    )
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()["garment"]
+
+
+def save_stock(client, garment_id, *, talle, cantidad):
+    response = client.put(
+        f"/api/garments/{garment_id}/stock",
+        json={"variant_id": None, "talle": talle, "cantidad": cantidad},
+    )
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()
 
 
 def test_create_folder_inside_a_brand_and_inside_another_folder(client):
@@ -325,6 +351,7 @@ def test_delete_brand_with_three_levels_reports_all_counts_and_waits(client):
         "garments": 0,
         "variants": 0,
         "photos": 0,
+        "stock": 0,
     }
 
     refused = client.delete(f"/api/brands/{brand['id']}")
@@ -346,3 +373,83 @@ def test_unknown_folder_returns_404(client):
     assert (
         client.patch("/api/folders/99", json={"name": "Nueva"}).status_code == 404
     )
+
+
+def test_folder_deletion_counts_stock_of_the_subtree_including_archived(
+    client, app
+):
+    brand = create_brand(client)
+    root = create_folder(client, "Vestidos", brand_id=brand["id"])
+    child = create_folder(client, "Largos", parent_id=root["id"])
+    active = create_garment(client, "Blusa", root["id"], talles=(90,))
+    save_stock(client, active["id"], talle=90, cantidad=3)
+    archived = create_garment(client, "Vestido", child["id"], talles=(90,))
+    save_stock(client, archived["id"], talle=90, cantidad=4)
+    assert client.post(f"/api/garments/{archived['id']}/archive").status_code == 200
+    conjunto = client.post(
+        "/api/sets",
+        json={
+            "name": "Look",
+            "folder_id": root["id"],
+            "piece_ids": [active["id"]],
+        },
+    )
+    assert conjunto.status_code == 201, conjunto.get_json()
+
+    preview = client.get(f"/api/folders/{root['id']}/deletion-preview")
+    refused = client.delete(f"/api/folders/{root['id']}")
+
+    assert preview.get_json()["counts"] == {
+        "folders": 1,
+        "garments": 3,
+        "variants": 0,
+        "photos": 0,
+        "stock": 7,
+    }
+    assert refused.status_code == 409
+    assert refused.get_json()["counts"]["stock"] == 7
+    assert open_folder(client, root["id"])["path"] == ["Taller", "Vestidos"]
+
+    deleted = client.delete(f"/api/folders/{root['id']}?confirm=true")
+
+    assert deleted.status_code == 200
+    assert client.get(f"/api/folders/{root['id']}").status_code == 404
+    with app.app_context():
+        assert Stock.query.count() == 0
+
+
+def test_move_folder_to_another_brand_is_rejected_with_stock_in_its_subtree(
+    client,
+):
+    brand = create_brand(client)
+    folder = create_folder(client, "Vestidos", brand_id=brand["id"])
+    garment = create_garment(client, "Blusa", folder["id"], talles=(90,))
+    save_stock(client, garment["id"], talle=90, cantidad=5)
+    other_brand = create_brand(client, "Otra", "terceros")
+    destination = create_folder(client, "Ajena", brand_id=other_brand["id"])
+
+    response = client.patch(
+        f"/api/folders/{folder['id']}", json={"parent_id": destination["id"]}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "FOLDER_OTHER_BRAND"
+    assert open_folder(client, folder["id"])["path"] == ["Taller", "Vestidos"]
+
+
+def test_move_folder_to_another_brand_is_rejected_with_all_stock_zero(client):
+    brand = create_brand(client)
+    folder = create_folder(client, "Vestidos", brand_id=brand["id"])
+    garment = create_garment(client, "Blusa", folder["id"], talles=(90,))
+    save_stock(client, garment["id"], talle=90, cantidad=5)
+    save_stock(client, garment["id"], talle=90, cantidad=0)
+    other_brand = create_brand(client, "Otra", "terceros")
+    destination = create_folder(client, "Ajena", brand_id=other_brand["id"])
+
+    response = client.patch(
+        f"/api/folders/{folder['id']}", json={"parent_id": destination["id"]}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "FOLDER_OTHER_BRAND"
+    assert open_folder(client, folder["id"])["path"] == ["Taller", "Vestidos"]

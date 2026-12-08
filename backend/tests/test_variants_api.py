@@ -78,6 +78,15 @@ def update_variant(client, variant_id, *, name=None, file=None, filename="nueva.
     )
 
 
+def save_stock(client, garment_id, *, talle, cantidad, variant_id=None):
+    response = client.put(
+        f"/api/garments/{garment_id}/stock",
+        json={"variant_id": variant_id, "talle": talle, "cantidad": cantidad},
+    )
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()
+
+
 def upload_photo(client, garment_id, data=None, filename="foto.jpg"):
     payload = make_image() if data is None else data
     return client.post(
@@ -264,6 +273,48 @@ def test_renaming_a_variant_keeps_its_photo(client):
     assert updated["photo"]["filename"] in uploaded_files(client.application)
 
 
+def test_variant_deletion_counts_only_its_units_and_deletes_them(client, app):
+    _, _, garment = setup_garment(client, talles=[90])
+    save_stock(client, garment["id"], talle=90, cantidad=9)
+    red = create_variant(client, garment["id"], "Rojo", file=make_image())
+    save_stock(
+        client, garment["id"], variant_id=red["id"], talle=90, cantidad=4
+    )
+
+    preview = client.get(f"/api/variants/{red['id']}/deletion-preview")
+    refused = client.delete(f"/api/variants/{red['id']}")
+
+    assert preview.status_code == 200
+    assert preview.get_json()["counts"] == {"stock": 4, "photos": 1}
+    assert refused.status_code == 409
+    assert refused.get_json()["counts"] == {"stock": 4, "photos": 1}
+    body = open_garment(client, garment["id"])
+    assert [variant["id"] for variant in body["variants"]] == [red["id"]]
+    assert client.get(f"/api/garments/{garment['id']}").get_json()["stock"][
+        "total"
+    ] == 13
+
+    deleted = client.delete(f"/api/variants/{red['id']}?confirm=true")
+
+    assert deleted.status_code == 200
+    body = open_garment(client, garment["id"])
+    assert body["variants"] == []
+    stock = client.get(f"/api/garments/{garment['id']}").get_json()["stock"]
+    assert stock["rows"] == [{"variant_id": None, "talle": 90, "cantidad": 9}]
+    assert stock["total"] == 9
+    assert red["photo"]["filename"] not in uploaded_files(app)
+
+
+def test_variant_preview_without_stock_is_zero(client):
+    _, _, garment = setup_garment(client)
+    plain = create_variant(client, garment["id"], "Rojo")
+
+    preview = client.get(f"/api/variants/{plain['id']}/deletion-preview")
+
+    assert preview.status_code == 200
+    assert preview.get_json()["counts"] == {"stock": 0, "photos": 0}
+
+
 def test_deleting_a_variant_asks_for_confirmation_and_only_removes_its_photo(client, app):
     _, _, garment = setup_garment(client)
     red = create_variant(client, garment["id"], "Rojo", file=make_image())
@@ -382,9 +433,17 @@ def test_deleting_a_garment_reports_variants_and_photos_including_variant_photos
     refused = client.delete(f"/api/garments/{garment['id']}")
 
     assert preview.status_code == 200
-    assert preview.get_json()["counts"] == {"variants": 2, "photos": 3}
+    assert preview.get_json()["counts"] == {
+        "variants": 2,
+        "photos": 3,
+        "stock": 0,
+    }
     assert refused.status_code == 409
-    assert refused.get_json()["counts"] == {"variants": 2, "photos": 3}
+    assert refused.get_json()["counts"] == {
+        "variants": 2,
+        "photos": 3,
+        "stock": 0,
+    }
 
     deleted = client.delete(f"/api/garments/{garment['id']}?confirm=true")
 

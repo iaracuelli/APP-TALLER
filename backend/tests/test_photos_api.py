@@ -284,7 +284,11 @@ def test_deleting_a_garment_removes_its_photos_and_counts_them(client, app):
     refused = client.delete(f"/api/garments/{garment['id']}")
     deleted = client.delete(f"/api/garments/{garment['id']}?confirm=true")
 
-    assert preview.get_json()["counts"] == {"variants": 0, "photos": 2}
+    assert preview.get_json()["counts"] == {
+        "variants": 0,
+        "photos": 2,
+        "stock": 0,
+    }
     assert refused.status_code == 409
     assert refused.get_json()["counts"]["photos"] == 2
     assert deleted.status_code == 200

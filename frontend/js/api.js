@@ -128,7 +128,17 @@ export function openGarment(id) {
   return request(`/api/garments/${id}`);
 }
 
-export function updateGarment(id, { name, description, fabric, talles, folderId } = {}) {
+export function updateStock(garmentId, { variantId = null, talle, cantidad }) {
+  return request(`/api/garments/${garmentId}/stock`, {
+    method: "PUT",
+    body: { variant_id: variantId, talle, cantidad },
+  });
+}
+
+export function updateGarment(
+  id,
+  { name, description, fabric, talles, folderId, confirm = false } = {},
+) {
   const body = {};
   if (name !== undefined) {
     body.name = name;
@@ -145,11 +155,16 @@ export function updateGarment(id, { name, description, fabric, talles, folderId 
   if (folderId !== undefined) {
     body.folder_id = folderId;
   }
-  return request(`/api/garments/${id}`, { method: "PATCH", body });
+  const query = confirm ? "?confirm=true" : "";
+  return request(`/api/garments/${id}${query}`, { method: "PATCH", body });
 }
 
 export function previewGarmentDeletion(id) {
   return request(`/api/garments/${id}/deletion-preview`);
+}
+
+export function previewVariantDeletion(id) {
+  return request(`/api/variants/${id}/deletion-preview`);
 }
 
 export function deleteGarment(id, { confirm = false } = {}) {

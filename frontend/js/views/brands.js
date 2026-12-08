@@ -26,6 +26,7 @@ import {
   setBusy,
   setShell,
   showError,
+  stockQuantityLabel,
   tag,
   toast,
 } from "../ui.js";
@@ -148,13 +149,18 @@ function deletionMessage(brand, counts) {
   const add = (amount, singular, plural) =>
     `${amount} ${amount === 1 ? singular : plural}`;
 
+  const stock = counts.stock || 0;
   const parts = [
     add(counts.folders, "carpeta", "carpetas"),
     add(counts.garments, "prenda", "prendas"),
     add(counts.variants, "variante", "variantes"),
     add(counts.photos, "foto", "fotos"),
   ];
-  const total = counts.folders + counts.garments + counts.variants + counts.photos;
+  if (stock > 0) {
+    parts.push(stockQuantityLabel(stock));
+  }
+  const total =
+    counts.folders + counts.garments + counts.variants + counts.photos + stock;
 
   if (total === 0) {
     return `¿Eliminar «${brand.name}»? La marca está vacía: ${parts.join(", ")}. Igual hay que confirmar.`;

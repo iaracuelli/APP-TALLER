@@ -12,7 +12,7 @@ from sqlalchemy import event
 
 from backend.app import create_app
 from backend.db import db
-from backend.models import Brand, Folder, Garment, Photo
+from backend.models import Brand, Folder, Garment, Photo, Stock
 
 PAGE_SIZE = 24
 GARMENTS = 500
@@ -69,6 +69,20 @@ def seed_large_folder_set(app):
             for position in range(1, 4)
         ]
         db.session.add_all(photos)
+
+        # La primera carpeta tiene stock en todas sus prendas; la última, ninguna.
+        stock_rows = [
+            Stock(
+                prenda_id=garment.id,
+                variante_id=None,
+                variante_key=0,
+                talle=90,
+                cantidad=5,
+            )
+            for garment in garments
+            if garment.folder_id == folders[0].id
+        ]
+        db.session.add_all(stock_rows)
         db.session.commit()
 
         return brand.id, [folder.id for folder in folders]
@@ -138,8 +152,11 @@ def test_folder_list_does_not_grow_queries_with_the_total(client, app):
 
     assert len(big["garments"]) == PAGE_SIZE
     assert len(small["garments"]) == PAGE_SIZE
+    # La carpeta 1 tiene stock; la 20 no. El cálculo en bloque no cambia las consultas.
+    assert all(item["stock"]["total"] == 5 for item in big["garments"])
+    assert all(item["stock"]["total"] == 0 for item in small["garments"])
     assert big_queries == small_queries
-    assert big_queries <= 8
+    assert big_queries <= 11
 
 
 def test_first_page_responds_within_a_local_budget(client, app):

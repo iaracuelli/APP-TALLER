@@ -140,6 +140,26 @@ export function tag(text, tone = "neutral") {
   return el("span", { className: `tag tag-${tone}`, text });
 }
 
+// El estado llega calculado del backend (`state`/`label`); acá solo se elige el tono.
+const STOCK_TONES = {
+  con_stock: "stock-ok",
+  poco_stock: "stock-low",
+  sin_stock: "stock-none",
+  ficha_tecnica: "tecnica",
+};
+
+export function stockTag(stock) {
+  if (!stock) {
+    return null;
+  }
+  return tag(stock.label, STOCK_TONES[stock.state] || "neutral");
+}
+
+// Texto único para los avisos de pérdida de stock (RF-27 a RF-30).
+export function stockQuantityLabel(quantity) {
+  return `${quantity} ${quantity === 1 ? "unidad" : "unidades"} de stock`;
+}
+
 export function thumbnail(photo, alt, className = "", size = 56) {
   const classes = `thumb ${className}`.trim();
   if (photo?.url) {

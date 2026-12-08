@@ -13,9 +13,19 @@ from backend.models import (  # noqa: F401  (registra las tablas)
     Photo,
     SetPiece,
     Size,
+    Stock,
     Variant,
 )
-from backend.services import errors, images, names, photos, sets, sizes, tree
+from backend.services import (
+    errors,
+    images,
+    names,
+    photos,
+    sets,
+    sizes,
+    stock,
+    tree,
+)
 
 BRAND_TYPES = {"propia", "terceros"}
 FOLDER_PAGE_SIZE = 24
@@ -203,7 +213,7 @@ def _remove_photo_file(filename) -> bool:
 
 
 def _brand_counts(brand: Brand) -> dict:
-    """Conteos de lo que se borra con la marca (RF-4)."""
+    """Conteos de lo que se borra con la marca, stock incluido (RF-4, RF-30)."""
     folders = _brand_folders(brand.id)
     garments = _garments_in_folders([folder.id for folder in folders])
     garment_ids = [garment.id for garment in garments]
@@ -211,12 +221,14 @@ def _brand_counts(brand: Brand) -> dict:
     photos_ = _photos_for_garments(garment_ids) + _photos_for_variants(
         [variant.id for variant in variants]
     )
-    return tree.count_deletion(
+    counts = tree.count_deletion(
         [folder.id for folder in folders],
         _garment_dicts(garments),
         _variant_dicts(variants),
         _photo_dicts(photos_),
     )
+    counts["stock"] = _stock_loss_for_garments(garment_ids)
+    return counts
 
 
 def _delete_photo_files(photos_) -> list[str]:
@@ -229,7 +241,7 @@ def _delete_photo_files(photos_) -> list[str]:
 
 
 def _delete_garments(garments) -> tuple[list[dict], list[str]]:
-    """Borra fotos, variantes, talles y prendas antes que sus carpetas (RF-35)."""
+    """Borra fotos, variantes, stock, talles y prendas antes que sus carpetas (RF-35)."""
     garment_ids = [garment.id for garment in garments]
     if not garment_ids:
         return [], []
@@ -243,6 +255,9 @@ def _delete_garments(garments) -> tuple[list[dict], list[str]]:
         Photo.query.filter(Photo.id.in_([photo.id for photo in photos_])).delete(
             synchronize_session=False
         )
+    Stock.query.filter(Stock.prenda_id.in_(garment_ids)).delete(
+        synchronize_session=False
+    )
     if variant_ids:
         Variant.query.filter(Variant.id.in_(variant_ids)).delete(
             synchronize_session=False
@@ -289,7 +304,7 @@ def _folder_map(folders) -> dict:
 
 
 def _folder_counts(folder: Folder) -> dict:
-    """Conteos de borrar una carpeta y todo su subárbol (RF-14)."""
+    """Conteos de borrar una carpeta y todo su subárbol, stock incluido (RF-14, RF-30)."""
     folders = _brand_folders(folder.brand_id)
     affected = [folder.id, *tree.subtree_ids(folder.id, _children_map(folders))]
     garments = _garments_in_folders(affected)
@@ -298,13 +313,15 @@ def _folder_counts(folder: Folder) -> dict:
     photos_ = _photos_for_garments(garment_ids) + _photos_for_variants(
         [variant.id for variant in variants]
     )
-    return tree.count_deletion(
+    counts = tree.count_deletion(
         affected,
         _garment_dicts(garments),
         _variant_dicts(variants),
         _photo_dicts(photos_),
         root_id=folder.id,
     )
+    counts["stock"] = _stock_loss_for_garments(garment_ids)
+    return counts
 
 
 def _garment_summary(garment: Garment) -> dict:
@@ -331,6 +348,179 @@ def _garment_talles(garment_ids) -> dict[int, list[int]]:
     return result
 
 
+def _stock_rows(garment_id) -> list[Stock]:
+    """Filas guardadas de una prenda: variantes en su orden y «Sin variante» al final."""
+    rows = Stock.query.filter_by(prenda_id=garment_id).all()
+    return sorted(
+        rows,
+        key=lambda row: (row.variante_key == 0, row.variante_key, row.talle),
+    )
+
+
+def _stock_row_json(row) -> dict:
+    return {
+        "variant_id": row.variante_id,
+        "talle": row.talle,
+        "cantidad": row.cantidad,
+    }
+
+
+def _stock_rows_json(rows) -> list[dict]:
+    return [_stock_row_json(row) for row in rows]
+
+
+def _stock_rows_by_garment(garment_ids) -> dict[int, list[dict]]:
+    """Filas de stock de varias prendas, agrupadas para los conteos de pérdida."""
+    if not garment_ids:
+        return {}
+    result: dict[int, list[dict]] = {}
+    for row in Stock.query.filter(Stock.prenda_id.in_(garment_ids)).all():
+        result.setdefault(row.prenda_id, []).append(_stock_row_json(row))
+    return result
+
+
+def _stock_loss_for_garments(garment_ids) -> int:
+    """Unidades que se pierden al borrar esas prendas, archivadas incluidas (RF-30)."""
+    return stock.loss_for_garments(_stock_rows_by_garment(garment_ids))
+
+
+def _stock_total_for_garment(garment_id) -> int:
+    return stock.total(_stock_rows_json(_stock_rows(garment_id)))
+
+
+def _stock_summary(rows) -> dict:
+    """Total, estado y etiqueta con la misma cuenta del servicio (RF-21, RF-22)."""
+    return stock.summary(stock.total(_stock_rows_json(rows)))
+
+
+def _stock_totals(prenda_ids) -> dict[int, int]:
+    """Unidades por prenda en una sola consulta agregada (RF-21, RNF-4)."""
+    if not prenda_ids:
+        return {}
+    rows = (
+        db.session.query(Stock.prenda_id, db.func.sum(Stock.cantidad))
+        .filter(Stock.prenda_id.in_(prenda_ids))
+        .group_by(Stock.prenda_id)
+        .all()
+    )
+    return {prenda_id: int(quantity or 0) for prenda_id, quantity in rows}
+
+
+def _set_totals(set_ids) -> dict[int, int]:
+    """Mínimo de las piezas propias de cada conjunto, en una sola consulta (RF-3, RNF-4).
+
+    Une pieza_conjunto → prenda → carpeta → marca y suma el stock de cada pieza:
+    las piezas de terceros no entran y las archivadas sí cuentan.
+    """
+    if not set_ids:
+        return {}
+    rows = (
+        db.session.query(
+            SetPiece.conjunto_id,
+            SetPiece.pieza_id,
+            Brand.type,
+            db.func.coalesce(db.func.sum(Stock.cantidad), 0),
+        )
+        .join(Garment, Garment.id == SetPiece.pieza_id)
+        .join(Folder, Folder.id == Garment.folder_id)
+        .join(Brand, Brand.id == Folder.brand_id)
+        .outerjoin(Stock, Stock.prenda_id == Garment.id)
+        .filter(SetPiece.conjunto_id.in_(set_ids))
+        .group_by(SetPiece.conjunto_id, SetPiece.pieza_id, Brand.type)
+        .all()
+    )
+    piece_totals: dict[int, list[int]] = {}
+    for conjunto_id, _piece_id, brand_type, quantity in rows:
+        if brand_type == "propia":
+            piece_totals.setdefault(conjunto_id, []).append(int(quantity))
+    return {
+        conjunto_id: stock.set_total(totals)
+        for conjunto_id, totals in piece_totals.items()
+    }
+
+
+def _brand_types_for_folders(folder_ids) -> dict[int, str]:
+    """Tipo de marca de cada carpeta en una sola consulta (RNF-4)."""
+    if not folder_ids:
+        return {}
+    rows = (
+        db.session.query(Folder.id, Brand.type)
+        .join(Brand, Brand.id == Folder.brand_id)
+        .filter(Folder.id.in_(folder_ids))
+        .all()
+    )
+    return {folder_id: brand_type for folder_id, brand_type in rows}
+
+
+def _state_summary(brand_type, total_quantity) -> dict:
+    """Resumen uniforme: en terceros siempre «Ficha técnica» (RF-1, RF-23, RF-25)."""
+    if brand_type != "propia":
+        current = "ficha_tecnica"
+        return {
+            "total": 0,
+            "state": current,
+            "label": stock.STATE_LABELS[current],
+        }
+    return stock.summary(total_quantity)
+
+
+def _stock_summaries(garments, brand_types=None) -> dict[int, dict | None]:
+    """Resumen de stock de una página de prendas en bloque, sin N+1 (RNF-4).
+
+    Recibe las prendas y conjuntos ya cargados y devuelve `{id: resumen | None}`.
+    Los conjuntos usan el mínimo de sus piezas propias y quedan en `None` cuando
+    no corresponde mostrar estado (RF-3, RF-4).
+    """
+    brand_types = dict(brand_types or {})
+    missing = {garment.folder_id for garment in garments} - set(brand_types)
+    if missing:
+        brand_types.update(_brand_types_for_folders(missing))
+
+    prenda_ids = [garment.id for garment in garments if garment.kind == "prenda"]
+    set_ids = [garment.id for garment in garments if garment.kind == "conjunto"]
+    totals = _stock_totals(prenda_ids)
+    set_totals = _set_totals(set_ids)
+
+    summaries: dict[int, dict | None] = {}
+    for garment in garments:
+        brand_type = brand_types.get(garment.folder_id)
+        if garment.kind == "conjunto":
+            computed = set_totals.get(garment.id)
+            summaries[garment.id] = (
+                stock.summary(computed)
+                if brand_type == "propia" and computed is not None
+                else None
+            )
+        else:
+            summaries[garment.id] = _state_summary(
+                brand_type, totals.get(garment.id, 0)
+            )
+    return summaries
+
+
+def _stock_json(garment: Garment, brand: Brand):
+    """Stock de la ficha: completo en prendas propias y sin filas en terceros (RF-1, RF-20)."""
+    if garment.kind == "conjunto":
+        summary = _stock_summaries(
+            [garment], {garment.folder_id: brand.type}
+        )[garment.id]
+        if summary is None:
+            return None
+        return {**summary, "rows": [], "editable": False}
+    if brand.type != "propia":
+        return {
+            "rows": [],
+            "editable": False,
+            **_state_summary(brand.type, 0),
+        }
+    rows = _stock_rows(garment.id)
+    return {
+        "rows": _stock_rows_json(rows),
+        "editable": True,
+        **_stock_summary(rows),
+    }
+
+
 def _garment_json(
     garment: Garment, talles=None, photos_=None, variants=None, pieces=None
 ) -> dict:
@@ -350,12 +540,25 @@ def _garment_json(
 
 
 def _garment_counts(garment: Garment) -> dict:
-    """Variantes y fotos (de la prenda y de sus variantes) que se borran (RF-35)."""
+    """Variantes, fotos y stock que se borran con la prenda (RF-29, RF-35)."""
     variants = _garment_variants(garment.id)
     photos_ = _garment_photos(garment.id) + _photos_for_variants(
         [variant.id for variant in variants]
     )
-    return {"variants": len(variants), "photos": len(photos_)}
+    return {
+        "variants": len(variants),
+        "photos": len(photos_),
+        "stock": _stock_total_for_garment(garment.id),
+    }
+
+
+def _variant_counts(variant: Variant) -> dict:
+    """Unidades de esa variante (sin «Sin variante») y su foto (RF-27)."""
+    rows = _stock_rows_json(_stock_rows(variant.garment_id))
+    return {
+        "stock": stock.loss_for_variant(rows, variant.id),
+        "photos": len(_photos_for_variants([variant.id])),
+    }
 
 
 def _folder_garments_page(folder_id, page, per_page=FOLDER_PAGE_SIZE):
@@ -822,12 +1025,14 @@ def create_app(config=None):
             if with_photos
             else {}
         )
+        stock_map = _stock_summaries(garments, {folder.id: brand.type})
         garment_items = []
         for garment in garments:
             item = _garment_summary(garment)
             if with_photos:
                 photo = photo_map.get(garment.id)
                 item["photo"] = _photo_json(photo) if photo is not None else None
+            item["stock"] = stock_map.get(garment.id)
             garment_items.append(item)
 
         return jsonify(
@@ -1060,6 +1265,105 @@ def create_app(config=None):
                     folder.id, _folder_map(folders), {brand.id: brand.name}
                 ),
                 "all_folders": [_folder_json(item) for item in folders],
+                "stock": _stock_json(garment, brand),
+            }
+        )
+
+    @app.put("/api/garments/<int:garment_id>/stock")
+    def save_stock_cell(garment_id):
+        garment, error = _garment_or_none(garment_id)
+        if error is not None:
+            return error
+        if garment.kind != "prenda":
+            return _error_response(errors.STOCK_ON_SET)
+
+        folder = db.session.get(Folder, garment.folder_id)
+        brand = db.session.get(Brand, folder.brand_id)
+        if brand.type != "propia":
+            return _error_response(errors.STOCK_ON_THIRD_PARTY)
+
+        payload = _request_payload()
+
+        talle = payload.get("talle")
+        talles = _garment_talles([garment.id]).get(garment.id, [])
+        if (
+            isinstance(talle, bool)
+            or not isinstance(talle, int)
+            or talle not in talles
+        ):
+            return _error_response(errors.STOCK_UNKNOWN_SIZE)
+
+        raw_variant_id = payload.get("variant_id")
+        variant = None
+        if raw_variant_id is not None:
+            if isinstance(raw_variant_id, bool) or not isinstance(
+                raw_variant_id, int
+            ):
+                return _error_response(errors.STOCK_UNKNOWN_VARIANT)
+            variant = db.session.get(Variant, raw_variant_id)
+            if variant is None or variant.garment_id != garment.id:
+                return _error_response(errors.STOCK_UNKNOWN_VARIANT)
+
+        quantity = stock.normalize_quantity(payload.get("cantidad"))
+        if isinstance(quantity, errors.Error):
+            return _error_response(quantity)
+
+        if variant is None:
+            has_variants = bool(_garment_variants(garment.id))
+            row = Stock.query.filter_by(
+                prenda_id=garment.id, variante_key=0, talle=talle
+            ).first()
+            if row is None:
+                if has_variants:
+                    return _error_response(errors.STOCK_NO_UNVARIANT_ROW)
+                if not stock.should_create_unvariant_row(has_variants, quantity):
+                    # Guardar 0 sin variantes no materializa la fila.
+                    return jsonify(
+                        {
+                            "cell": {
+                                "variant_id": None,
+                                "talle": talle,
+                                "cantidad": quantity,
+                            },
+                            "stock": _stock_summary(_stock_rows(garment.id)),
+                        }
+                    )
+                row = Stock(
+                    prenda_id=garment.id,
+                    variante_id=None,
+                    variante_key=0,
+                    talle=talle,
+                    cantidad=quantity,
+                )
+                db.session.add(row)
+            else:
+                row.cantidad = quantity
+        else:
+            row = Stock.query.filter_by(
+                prenda_id=garment.id, variante_key=variant.id, talle=talle
+            ).first()
+            if row is None:
+                row = Stock(
+                    prenda_id=garment.id,
+                    variante_id=variant.id,
+                    variante_key=variant.id,
+                    talle=talle,
+                    cantidad=quantity,
+                )
+                db.session.add(row)
+            else:
+                row.cantidad = quantity
+
+        db.session.commit()
+        rows = _stock_rows(garment.id)
+        return jsonify(
+            {
+                "cell": {
+                    "variant_id": variant.id if variant is not None else None,
+                    "talle": talle,
+                    "cantidad": quantity,
+                },
+                "stock": _stock_summary(rows),
             }
         )
 
@@ -1086,8 +1390,17 @@ def create_app(config=None):
                 target_folder_id, bool
             ):
                 return _error_response(errors.GARMENT_FOLDER_REQUIRED)
-            if db.session.get(Folder, target_folder_id) is None:
-                return _error_response(errors.FOLDER_NOT_FOUND)
+        target_folder = db.session.get(Folder, target_folder_id)
+        if target_folder is None:
+            return _error_response(errors.FOLDER_NOT_FOUND)
+
+        if garment.kind == "prenda":
+            target_brand = db.session.get(Brand, target_folder.brand_id)
+            move_error = stock.move_to_third_party_error(
+                garment.kind, _stock_total_for_garment(garment.id)
+            )
+            if target_brand.type != "propia" and move_error is not None:
+                return _error_response(move_error)
 
         name, key = garment.name, garment.name_key
         if "name" in payload:
@@ -1097,11 +1410,21 @@ def create_app(config=None):
             name, key = result
 
         talles = None
+        removed_sizes = []
         if "talles" in payload or "sizes" in payload:
             raw_sizes = payload.get("talles", payload.get("sizes"))
             talles = sizes.normalize(raw_sizes)
             if isinstance(talles, errors.Error):
                 return _error_response(talles)
+            current_sizes = _garment_talles([garment.id]).get(garment.id, [])
+            removed_sizes = stock.removed_sizes(current_sizes, talles)
+            loss = stock.loss_for_sizes(
+                _stock_rows_json(_stock_rows(garment.id)), removed_sizes
+            )
+            if loss > 0 and not _is_confirmed(request.args.get("confirm")):
+                return _error_response(
+                    errors.CONFIRMATION_REQUIRED, counts={"stock": loss}
+                )
 
         garment.name = name
         garment.name_key = key
@@ -1112,6 +1435,11 @@ def create_app(config=None):
             garment.fabric = _garment_text(payload.get("fabric"))
 
         if talles is not None:
+            if removed_sizes:
+                Stock.query.filter(
+                    Stock.prenda_id == garment.id,
+                    Stock.talle.in_(removed_sizes),
+                ).delete(synchronize_session=False)
             Size.query.filter_by(garment_id=garment.id).delete(
                 synchronize_session=False
             )
@@ -1159,6 +1487,9 @@ def create_app(config=None):
             Photo.query.filter(
                 Photo.id.in_([photo.id for photo in photos_])
             ).delete(synchronize_session=False)
+        Stock.query.filter_by(prenda_id=garment.id).delete(
+            synchronize_session=False
+        )
         if variant_ids:
             Variant.query.filter(Variant.id.in_(variant_ids)).delete(
                 synchronize_session=False
@@ -1200,10 +1531,15 @@ def create_app(config=None):
             .order_by(Garment.name_key, Garment.id)
             .all()
         )
+        stock_map = _stock_summaries(garments)
         return jsonify(
             {
                 "garments": [
-                    {**_garment_summary(garment), "path": _garment_path(garment)}
+                    {
+                        **_garment_summary(garment),
+                        "path": _garment_path(garment),
+                        "stock": stock_map.get(garment.id),
+                    }
                     for garment in garments
                 ]
             }
@@ -1510,14 +1846,22 @@ def create_app(config=None):
             _remove_photo_file(old_filename)
         return jsonify({"variant": _variant_json(variant, photo)})
 
+    @app.get("/api/variants/<int:variant_id>/deletion-preview")
+    def preview_variant_deletion(variant_id):
+        variant = db.session.get(Variant, variant_id)
+        if variant is None:
+            return _error_response(errors.VARIANT_NOT_FOUND)
+        return jsonify({"counts": _variant_counts(variant)})
+
     @app.delete("/api/variants/<int:variant_id>")
     def delete_variant(variant_id):
         variant = db.session.get(Variant, variant_id)
         if variant is None:
             return _error_response(errors.VARIANT_NOT_FOUND)
 
+        counts = _variant_counts(variant)
         if not _is_confirmed(request.args.get("confirm")):
-            return _error_response(errors.CONFIRMATION_REQUIRED)
+            return _error_response(errors.CONFIRMATION_REQUIRED, counts=counts)
 
         photos_ = _photos_for_variants([variant.id])
         for photo in photos_:
@@ -1527,6 +1871,9 @@ def create_app(config=None):
             Photo.query.filter(
                 Photo.id.in_([photo.id for photo in photos_])
             ).delete(synchronize_session=False)
+        Stock.query.filter_by(
+            prenda_id=variant.garment_id, variante_key=variant.id
+        ).delete(synchronize_session=False)
         db.session.delete(variant)
         db.session.commit()
         return jsonify({"deleted": True})

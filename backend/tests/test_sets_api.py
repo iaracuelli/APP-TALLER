@@ -191,7 +191,15 @@ def test_create_set_without_name_is_rejected(client):
 
     assert response.status_code == 400
     assert response.get_json()["error"]["code"] == "NAME_REQUIRED"
-    assert open_folder(client, folder["id"])["garments"] == [{"id": piece["id"], "name": "Blusa", "kind": "prenda", "folder_id": folder["id"]}]
+    assert open_folder(client, folder["id"])["garments"] == [
+        {
+            "id": piece["id"],
+            "name": "Blusa",
+            "kind": "prenda",
+            "folder_id": folder["id"],
+            "stock": {"total": 0, "state": "sin_stock", "label": "Sin stock"},
+        }
+    ]
 
 
 def test_create_set_without_a_folder_is_rejected(client):
@@ -236,7 +244,13 @@ def test_set_does_not_accept_sizes_or_variants(client):
     assert with_variants.status_code == 400
     assert with_variants.get_json()["error"]["code"] == "SET_VARIANTS"
     assert open_folder(client, folder["id"])["garments"] == [
-        {"id": piece["id"], "name": "Blusa", "kind": "prenda", "folder_id": folder["id"]}
+        {
+            "id": piece["id"],
+            "name": "Blusa",
+            "kind": "prenda",
+            "folder_id": folder["id"],
+            "stock": {"total": 0, "state": "sin_stock", "label": "Sin stock"},
+        }
     ]
 
     conjunto = create_set(client, "Look", folder["id"], [piece["id"]])

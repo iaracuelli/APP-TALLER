@@ -10,6 +10,7 @@ import {
   loadingView,
   renderView,
   setShell,
+  stockTag,
   thumbnail,
 } from "../ui.js";
 
@@ -17,6 +18,7 @@ function garmentRow(data) {
   const { garment } = data;
   const path = (data.path || []).join(" > ");
   const photo = garment.photos?.[0] || null;
+  const stock = stockTag(data.stock ?? garment.stock);
 
   return el("li", {}, [
     el(
@@ -30,6 +32,7 @@ function garmentRow(data) {
         el("span", { className: "row-text" }, [
           el("span", { className: "row-title", text: garment.name }),
           el("span", { className: "row-subtitle", text: path }),
+          stock ? el("span", { className: "row-tags" }, [stock]) : null,
         ]),
         el("span", { className: "row-chevron" }, [icon("chevron", 20)]),
       ],

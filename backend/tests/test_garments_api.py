@@ -2,7 +2,7 @@
 
 import pytest
 
-GARMENT_EMPTY_COUNTS = {"variants": 0, "photos": 0}
+GARMENT_EMPTY_COUNTS = {"variants": 0, "photos": 0, "stock": 0}
 
 
 def create_brand(client, name="Taller", brand_type="propia"):
@@ -39,6 +39,24 @@ def open_folder(client, folder_id):
     response = client.get(f"/api/folders/{folder_id}")
     assert response.status_code == 200, response.get_json()
     return response.get_json()
+
+
+def save_stock(client, garment_id, *, talle, cantidad, variant_id=None):
+    response = client.put(
+        f"/api/garments/{garment_id}/stock",
+        json={"variant_id": variant_id, "talle": talle, "cantidad": cantidad},
+    )
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()
+
+
+def create_set(client, name, folder_id, piece_ids):
+    response = client.post(
+        "/api/sets",
+        json={"name": name, "folder_id": folder_id, "piece_ids": piece_ids},
+    )
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()["set"]
 
 
 def folder_garment_names(client, folder_id):
@@ -333,6 +351,7 @@ def test_delete_folder_counts_the_garments_it_contains(client):
         "garments": 2,
         "variants": 0,
         "photos": 0,
+        "stock": 0,
     }
 
     refused = client.delete(f"/api/folders/{root['id']}")
@@ -359,6 +378,7 @@ def test_delete_brand_counts_the_garments_of_its_whole_tree(client):
         "garments": 2,
         "variants": 0,
         "photos": 0,
+        "stock": 0,
     }
 
     refused = client.delete(f"/api/brands/{brand['id']}")
@@ -375,6 +395,97 @@ def test_unknown_garment_returns_404(client):
     assert client.patch("/api/garments/99", json={"name": "Nueva"}).status_code == 404
     assert client.get("/api/garments/99/deletion-preview").status_code == 404
     assert client.delete("/api/garments/99?confirm=true").status_code == 404
+
+
+def test_move_garment_to_another_own_brand_keeps_stock(client):
+    _, origin = setup_folder(client)
+    other = create_brand(client, "Otra propia")
+    destination = create_folder(client, "Bebés", brand_id=other["id"])
+    garment = create_garment(client, "Blusa", origin["id"], talles=[90])
+    save_stock(client, garment["id"], talle=90, cantidad=5)
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 200, response.get_json()
+    body = open_garment(client, garment["id"])
+    assert body["garment"]["folder_id"] == destination["id"]
+    assert body["stock"]["total"] == 5
+    assert body["stock"]["rows"] == [
+        {"variant_id": None, "talle": 90, "cantidad": 5}
+    ]
+
+
+def test_move_garment_with_stock_to_a_third_party_brand_is_rejected(client):
+    _, origin = setup_folder(client)
+    third = create_brand(client, "Terceros", "terceros")
+    destination = create_folder(client, "Ajena", brand_id=third["id"])
+    garment = create_garment(client, "Blusa", origin["id"], talles=[90])
+    save_stock(client, garment["id"], talle=90, cantidad=2)
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 400
+    error = response.get_json()["error"]
+    assert error["code"] == "STOCK_TO_THIRD_PARTY"
+    assert "stock en 0" in error["message"]
+    body = open_garment(client, garment["id"])
+    assert body["garment"]["folder_id"] == origin["id"]
+    assert body["stock"]["total"] == 2
+
+
+def test_move_garment_with_zero_stock_to_third_party_is_allowed_and_keeps_rows(
+    client,
+):
+    _, origin = setup_folder(client)
+    third = create_brand(client, "Terceros", "terceros")
+    destination = create_folder(client, "Ajena", brand_id=third["id"])
+    garment = create_garment(client, "Blusa", origin["id"], talles=[90])
+    save_stock(client, garment["id"], talle=90, cantidad=2)
+    save_stock(client, garment["id"], talle=90, cantidad=0)
+
+    moved = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert moved.status_code == 200, moved.get_json()
+    assert open_garment(client, garment["id"])["stock"] == {
+        "rows": [],
+        "total": 0,
+        "state": "ficha_tecnica",
+        "label": "Ficha técnica",
+        "editable": False,
+    }
+
+    back = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": origin["id"]}
+    )
+
+    assert back.status_code == 200, back.get_json()
+    stock = open_garment(client, garment["id"])["stock"]
+    assert stock["rows"] == [{"variant_id": None, "talle": 90, "cantidad": 0}]
+    assert stock["total"] == 0
+
+
+def test_set_can_move_to_a_third_party_brand_even_with_piece_stock(client):
+    brand, folder = setup_folder(client)
+    piece = create_garment(client, "Blusa", folder["id"], talles=[90])
+    save_stock(client, piece["id"], talle=90, cantidad=5)
+    conjunto = create_set(client, "Look", folder["id"], [piece["id"]])
+    third = create_brand(client, "Terceros", "terceros")
+    destination = create_folder(client, "Ajena", brand_id=third["id"])
+
+    response = client.patch(
+        f"/api/garments/{conjunto['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 200, response.get_json()
+    body = open_garment(client, conjunto["id"])
+    assert body["garment"]["folder_id"] == destination["id"]
+    assert body["stock"] is None
 
 
 def test_open_garment_returns_its_ficha_without_author_or_history(client):

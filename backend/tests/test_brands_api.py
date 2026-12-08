@@ -1,10 +1,38 @@
 import pytest
 
+from backend.models import Stock
+
 
 def create_brand(client, name, brand_type="propia"):
     response = client.post("/api/brands", json={"name": name, "type": brand_type})
     assert response.status_code == 201
     return response.get_json()["brand"]
+
+
+def create_folder(client, name, *, brand_id):
+    response = client.post(
+        "/api/folders", json={"name": name, "brand_id": brand_id}
+    )
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()["folder"]
+
+
+def create_garment(client, name, folder_id, *, talles=()):
+    response = client.post(
+        "/api/garments",
+        json={"name": name, "folder_id": folder_id, "talles": list(talles)},
+    )
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()["garment"]
+
+
+def save_stock(client, garment_id, *, talle, cantidad):
+    response = client.put(
+        f"/api/garments/{garment_id}/stock",
+        json={"variant_id": None, "talle": talle, "cantidad": cantidad},
+    )
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()
 
 
 def test_create_own_and_third_party_brands(client):
@@ -152,6 +180,7 @@ def test_deletion_preview_returns_counts_without_deleting(client):
         "garments": 0,
         "variants": 0,
         "photos": 0,
+        "stock": 0,
     }
     assert client.get("/api/brands").get_json()["brands"][0]["id"] == brand["id"]
 
@@ -169,6 +198,7 @@ def test_delete_brand_without_confirmation_returns_counts_and_keeps_it(client):
         "garments": 0,
         "variants": 0,
         "photos": 0,
+        "stock": 0,
     }
     assert len(client.get("/api/brands").get_json()["brands"]) == 1
 
@@ -188,6 +218,48 @@ def test_delete_unknown_brand_returns_404(client):
 
     assert response.status_code == 404
     assert response.get_json()["error"]["code"] == "BRAND_NOT_FOUND"
+
+
+def test_brand_deletion_counts_stock_including_archived_and_excludes_sets(
+    client, app
+):
+    brand = create_brand(client, "Taller")
+    folder = create_folder(client, "Vestidos", brand_id=brand["id"])
+    active = create_garment(client, "Blusa", folder["id"], talles=(90,))
+    save_stock(client, active["id"], talle=90, cantidad=3)
+    archived = create_garment(client, "Vestido", folder["id"], talles=(90,))
+    save_stock(client, archived["id"], talle=90, cantidad=4)
+    assert client.post(f"/api/garments/{archived['id']}/archive").status_code == 200
+    conjunto = client.post(
+        "/api/sets",
+        json={
+            "name": "Look",
+            "folder_id": folder["id"],
+            "piece_ids": [active["id"]],
+        },
+    )
+    assert conjunto.status_code == 201, conjunto.get_json()
+
+    preview = client.get(f"/api/brands/{brand['id']}/deletion-preview")
+    refused = client.delete(f"/api/brands/{brand['id']}")
+
+    assert preview.get_json()["counts"] == {
+        "folders": 1,
+        "garments": 3,
+        "variants": 0,
+        "photos": 0,
+        "stock": 7,
+    }
+    assert refused.status_code == 409
+    assert refused.get_json()["counts"]["stock"] == 7
+    assert len(client.get("/api/brands").get_json()["brands"]) == 1
+
+    deleted = client.delete(f"/api/brands/{brand['id']}?confirm=true")
+
+    assert deleted.status_code == 200
+    assert client.get("/api/brands").get_json()["brands"] == []
+    with app.app_context():
+        assert Stock.query.count() == 0
 
 
 def test_brand_responses_do_not_expose_author_or_history(client):
