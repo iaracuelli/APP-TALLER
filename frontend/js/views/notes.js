@@ -13,6 +13,7 @@ import {
 import { openPhotoViewer } from "../photo-viewer.js";
 import {
   clearError,
+  clickPhotoInput,
   closeDialog,
   confirmAction,
   el,
@@ -22,6 +23,7 @@ import {
   isRouteActive,
   loadingView,
   openSheet,
+  photoChoiceButtons,
   renderView,
   setBusy,
   setShell,
@@ -158,37 +160,25 @@ function notePhotoCard(note, photo) {
   ]);
 }
 
-function pickNotePhoto() {
-  const input = document.getElementById("note-photo-add-input");
-  input.value = "";
-  input.click();
+function pickNotePhoto(inputId) {
+  clickPhotoInput(inputId);
 }
 
 function addPhotoCard() {
-  return el(
-    "button",
-    {
-      className: "photo-add",
-      attrs: {
-        type: "button",
-        "aria-label": "Agregar foto con la cámara o la galería",
-      },
-      onClick: pickNotePhoto,
-    },
-    [icon("camera", 30), el("span", { text: "Agregar foto" })],
-  );
+  return el("div", { className: "photo-add" }, [
+    photoChoiceButtons({
+      onCamera: () => pickNotePhoto("note-photo-add-camera"),
+      onGallery: () => pickNotePhoto("note-photo-add-gallery"),
+    }),
+  ]);
 }
 
 function addPhotoButton() {
-  return el(
-    "button",
-    {
-      className: "add-button note-add-photo",
-      attrs: { type: "button" },
-      onClick: pickNotePhoto,
-    },
-    [icon("camera", 20), el("span", { text: "Agregar foto" })],
-  );
+  return photoChoiceButtons({
+    className: "note-add-photo",
+    onCamera: () => pickNotePhoto("note-photo-add-camera"),
+    onGallery: () => pickNotePhoto("note-photo-add-gallery"),
+  });
 }
 
 function renderNote() {
@@ -263,6 +253,8 @@ function openCreate() {
   const form = document.getElementById("note-create-form");
   form.reset();
   createFiles = [];
+  document.getElementById("note-create-photos-camera").value = "";
+  document.getElementById("note-create-photos-gallery").value = "";
   clearError("note-create-error");
 
   const chosen = document.getElementById("note-create-photos-chosen");
@@ -327,36 +319,49 @@ async function openDeleteNote() {
   }
 }
 
-document
-  .getElementById("note-create-photos-pick")
-  .addEventListener("click", () => {
-    document.getElementById("note-create-photos").click();
+function updateCreateFiles(chosen) {
+  createFiles = Array.from(chosen).slice(0, MAX_PHOTOS);
+
+  const label = document.getElementById("note-create-photos-chosen");
+  if (createFiles.length > 0) {
+    label.textContent = `Fotos elegidas: ${createFiles.length} de ${MAX_PHOTOS}.`;
+    label.hidden = false;
+  } else {
+    label.textContent = "";
+    label.hidden = true;
+  }
+
+  if (chosen.length > MAX_PHOTOS) {
+    showError(
+      "note-create-error",
+      `El máximo es cinco. Se van a guardar las primeras cinco.`,
+    );
+  } else {
+    clearError("note-create-error");
+  }
+}
+
+for (const [buttonId, inputId, otherId] of [
+  [
+    "note-create-photos-camera-pick",
+    "note-create-photos-camera",
+    "note-create-photos-gallery",
+  ],
+  [
+    "note-create-photos-gallery-pick",
+    "note-create-photos-gallery",
+    "note-create-photos-camera",
+  ],
+]) {
+  document
+    .getElementById(buttonId)
+    .addEventListener("click", () => clickPhotoInput(inputId));
+
+  document.getElementById(inputId).addEventListener("change", (event) => {
+    document.getElementById(otherId).value = "";
+    updateCreateFiles(event.currentTarget.files || []);
   });
-
-document
-  .getElementById("note-create-photos")
-  .addEventListener("change", (event) => {
-    const chosen = event.currentTarget.files || [];
-    createFiles = Array.from(chosen).slice(0, MAX_PHOTOS);
-
-    const label = document.getElementById("note-create-photos-chosen");
-    if (createFiles.length > 0) {
-      label.textContent = `Fotos elegidas: ${createFiles.length} de ${MAX_PHOTOS}.`;
-      label.hidden = false;
-    } else {
-      label.textContent = "";
-      label.hidden = true;
-    }
-
-    if (chosen.length > MAX_PHOTOS) {
-      showError(
-        "note-create-error",
-        `El máximo es cinco. Se van a guardar las primeras cinco.`,
-      );
-    } else {
-      clearError("note-create-error");
-    }
-  });
+}
 
 document
   .getElementById("note-create-form")
@@ -428,22 +433,24 @@ document
     }
   });
 
-document
-  .getElementById("note-photo-add-input")
-  .addEventListener("change", async (event) => {
-    const input = event.currentTarget;
-    const file = input.files[0];
-    if (!file || !current) {
-      input.value = "";
-      return;
-    }
+for (const inputId of ["note-photo-add-camera", "note-photo-add-gallery"]) {
+  document
+    .getElementById(inputId)
+    .addEventListener("change", async (event) => {
+      const input = event.currentTarget;
+      const file = input.files[0];
+      if (!file || !current) {
+        input.value = "";
+        return;
+      }
 
-    try {
-      await addNotePhoto(current.id, file);
-      input.value = "";
-      await loadDetail(current.id);
-    } catch (error) {
-      input.value = "";
-      toast(error.message);
-    }
-  });
+      try {
+        await addNotePhoto(current.id, file);
+        input.value = "";
+        await loadDetail(current.id);
+      } catch (error) {
+        input.value = "";
+        toast(error.message);
+      }
+    });
+}

@@ -80,6 +80,87 @@ export function icon(name, size = 24) {
   return svg;
 }
 
+// Dos botones de foto (cámara y galería) para cada lugar que agrega o reemplaza.
+// El input contrario se limpia recién cuando hay un archivo elegido (change),
+// así cancelar el selector no borra una foto ya seleccionada.
+export function clickPhotoInput(inputId) {
+  const input = document.getElementById(inputId);
+  input.value = "";
+  input.click();
+}
+
+export function photoChoiceButtons({
+  onCamera,
+  onGallery,
+  className = "",
+  disabled = false,
+}) {
+  return el("div", { className: `photo-choice-group ${className}`.trim() }, [
+    el(
+      "button",
+      {
+        className: "photo-choice",
+        attrs: { type: "button", disabled: disabled || null },
+        onClick: onCamera,
+      },
+      [icon("camera", 24), el("span", { text: "Sacar foto" })],
+    ),
+    el(
+      "button",
+      {
+        className: "photo-choice",
+        attrs: { type: "button", disabled: disabled || null },
+        onClick: onGallery,
+      },
+      [icon("image", 24), el("span", { text: "Elegir de la galería" })],
+    ),
+  ]);
+}
+
+export function bindPhotoPicker({
+  cameraId,
+  galleryId,
+  cameraButtonId,
+  galleryButtonId,
+  labelId = null,
+}) {
+  const camera = document.getElementById(cameraId);
+  const gallery = document.getElementById(galleryId);
+
+  const showChosen = (input) => {
+    if (!labelId) {
+      return;
+    }
+    const label = document.getElementById(labelId);
+    const file = input.files[0];
+    label.textContent = file ? `Foto elegida: ${file.name}` : "";
+    label.hidden = !file;
+  };
+
+  document
+    .getElementById(cameraButtonId)
+    .addEventListener("click", () => clickPhotoInput(cameraId));
+  document
+    .getElementById(galleryButtonId)
+    .addEventListener("click", () => clickPhotoInput(galleryId));
+
+  camera.addEventListener("change", () => {
+    gallery.value = "";
+    showChosen(camera);
+  });
+  gallery.addEventListener("change", () => {
+    camera.value = "";
+    showChosen(gallery);
+  });
+}
+
+export function pickedPhoto(cameraId, galleryId) {
+  return (
+    document.getElementById(cameraId).files[0] ||
+    document.getElementById(galleryId).files[0]
+  );
+}
+
 export function iconButton(label, name, onClick) {
   return el(
     "button",

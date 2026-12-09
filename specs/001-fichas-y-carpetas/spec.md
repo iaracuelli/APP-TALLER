@@ -1,6 +1,8 @@
 # Spec 001 · Fichas de prendas y carpetas
 
 > Estado: APROBADA. Describe el qué y el porqué; no nombra tecnología (eso va en `plan.md`).
+>
+> **Correcciones de campo (09/12/2026):** la prueba en el Android real mostró dos fallos y el usuario pidió corregirlos sin cambiar el estado de la spec. (1) Al agregar una foto solo se abría la galería: ahora son dos botones separados, «Sacar foto» y «Elegir de la galería» (RF-21). (2) En el visor, con zoom aplicado el botón «Cerrar» no recibía el toque: ahora «Cerrar» y los controles anterior y siguiente quedan siempre por encima de la foto (RF-61). Se resuelven en las tareas T11 y T12 de `tasks.md`.
 
 ## Contexto y objetivo
 En el taller se trabaja con una marca propia y con marcas de terceros. Hoy los modelos, sus detalles y sus fotos están anotados en papeles, y encontrar cómo va una prenda lleva tiempo. Esta spec cubre la base de la app: organizar las prendas en marcas y carpetas, guardar de cada una una **ficha técnica** con fotos, y armar **conjuntos** que enlazan prendas ya cargadas, para consultar todo cuando haga falta. Toda prenda tiene un tipo: `prenda` (la ficha técnica normal) o `conjunto` (una prenda que enlaza otras prendas como piezas).
@@ -50,7 +52,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - RF-18 (ubicuo): EL SISTEMA permitirá asociar hasta cinco fotos a una prenda; las fotos de las variantes no cuentan para ese máximo.
 - RF-19 (error): SI el usuario intenta agregar una sexta foto a una prenda, ENTONCES EL SISTEMA rechazará la operación e informará que el máximo es cinco.
 - RF-20 (evento): CUANDO el usuario agregue una foto a una prenda o a una variante, EL SISTEMA la comprimirá para que su lado mayor quede de hasta 1600 píxeles, sin agrandar las imágenes menores, y guardará solo la versión comprimida; el archivo original del celular no se modifica ni se borra. La compresión cubre el tamaño del archivo: no hay un máximo de peso aparte.
-- RF-21 (evento): CUANDO el usuario agregue una foto desde un celular, EL SISTEMA le permitirá tomarla en ese momento con la cámara o elegirla de la galería.
+- RF-21 (evento): CUANDO el usuario agregue o reemplace una foto de una prenda (incluido un conjunto) o de una variante desde un celular, EL SISTEMA le ofrecerá dos acciones separadas, cada una con su propio botón: «Sacar foto», que abre la cámara, y «Elegir de la galería», que abre la galería. Las dos acciones estarán disponibles al cargar la ficha y también en una ficha abierta, tanto para agregar como para reemplazar una foto, y la foto elegida se subirá con las mismas reglas de compresión y de cupo (RF-20, RF-25).
 - RF-22 (error): SI el archivo elegido no es una imagen, ENTONCES EL SISTEMA lo rechazará e informará el motivo.
 - RF-23 (error): SI la subida de una foto falla o se corta antes de terminar, ENTONCES EL SISTEMA no guardará una foto parcial, informará el motivo del fallo y permitirá reintentar la subida.
 - RF-24 (evento): CUANDO el usuario pida eliminar una foto individual de una prenda o de una variante, EL SISTEMA pedirá confirmación y, al confirmar, la eliminará; si la foto era de la prenda, liberará un lugar del cupo de cinco, y si era de una variante, la variante quedará sin foto y el cupo de la prenda no cambiará.
@@ -102,7 +104,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 
 **Visor de fotos**
 - RF-60 (evento): CUANDO el usuario toque una foto de una prenda (incluido un conjunto) o la foto de una variante, EL SISTEMA abrirá un visor a pantalla completa con esa foto, mostrando la versión guardada de hasta 1600 píxeles (RF-20) y no su miniatura.
-- RF-61 (evento): CUANDO el visor esté abierto, EL SISTEMA mostrará un botón «Cerrar» que, al tocarlo, cerrará el visor y devolverá al usuario a la ficha desde la que lo abrió.
+- RF-61 (evento): CUANDO el visor esté abierto, EL SISTEMA mostrará un botón «Cerrar» que, al tocarlo, cerrará el visor y devolverá al usuario a la ficha desde la que lo abrió. El botón «Cerrar» y los controles anterior y siguiente quedarán siempre visibles y por encima de la foto, y recibirán el toque con cualquier nivel de ampliación (RF-63): la foto ampliada no los tapa ni se queda con el toque.
 - RF-62 (estado): MIENTRAS el visor muestra una foto de una prenda o de un conjunto que tiene más de una foto, EL SISTEMA ofrecerá pasar a la foto anterior y a la siguiente en el mismo orden en que se muestran en la ficha, y al usarlos mostrará esa foto sin cerrar el visor.
 - RF-63 (evento): CUANDO el usuario amplíe o reduzca la foto con dos dedos en el celular, EL SISTEMA respetará esa ampliación dentro del visor, sin cerrarlo y sin cambiar de foto.
 
@@ -130,6 +132,9 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - Foto con lado mayor menor a 1600 píxeles (no se agranda) y mayor a 1600 (se reduce).
 - Foto que falla o se corta a mitad de la subida por mala conexión.
 - Archivo elegido que no es una imagen.
+- Agregar o reemplazar una foto en una prenda, un conjunto o una variante: «Sacar foto» abre la cámara y «Elegir de la galería» abre la galería; cada botón hace solo lo suyo y ninguno abre la opción del otro.
+- Agregar una foto al crear una ficha: los dos botones están antes de guardar, y en un conjunto se comportan igual que en una prenda.
+- Visor ampliado: con la foto en 1×, 2× y 4×, «Cerrar», «anterior» y «siguiente» siguen visibles y reciben el toque; al tocar «Cerrar» con cualquier ampliación, el visor se cierra y vuelve a la ficha.
 - Eliminar o reemplazar la única foto de una variante: la variante queda sin foto y el cupo de la prenda no cambia.
 - Reemplazar una foto de una prenda que ya tiene cinco.
 - Variante sin foto; renombrar una variante con el nombre de otra de la misma prenda.
@@ -196,7 +201,8 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - [x] Actualizar la app con datos cargados conserva marcas, carpetas, prendas, fotos y conjuntos.
 - [x] La tabla de trazabilidad está completa: cada RF tiene su test o su prueba manual.
 - [x] No quedan dudas abiertas.
-- [ ] RF-21 probado en el Android real: al agregar una foto se puede elegir entre cámara y galería.
+- [ ] RF-21 probado en el Android real: al agregar una foto en una prenda, un conjunto y una variante hay dos botones separados, «Sacar foto» abre la cámara y «Elegir de la galería» abre la galería; lo mismo al reemplazar una foto desde una ficha abierta.
+- [ ] RF-61 probado en el Android real: con la foto ampliada 2× y 4×, «Cerrar» sigue visible por encima de la foto y cierra el visor; «anterior» y «siguiente» también responden con zoom.
 
 ### Trazabilidad RF → test o prueba manual
 
@@ -222,7 +228,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 | RF-18 | Test: cargar cinco fotos en una prenda y una en una variante; la variante no consume cupo; un conjunto acepta cinco fotos. |
 | RF-19 | Test: agregar la sexta foto a una prenda y a un conjunto → error "el máximo es cinco". |
 | RF-20 | Test: foto de 3000 px queda en 1600 px de lado mayor; foto de 800 px queda igual; el archivo del celular sigue intacto. |
-| RF-21 | Manual: en el celular, tomar una foto con la cámara y elegir otra de la galería. |
+| RF-21 | Manual: en el Android real, con dos botones separados, «Sacar foto» abre la cámara y «Elegir de la galería» abre la galería, en prenda, conjunto y variante, al agregar y al reemplazar desde una ficha abierta. Test de contrato: `frontend/index.html` tiene dos inputs por contexto, uno con `capture="environment"` y otro sin `capture` (T11). |
 | RF-22 | Test: subir un PDF o un .txt → error con el motivo. |
 | RF-23 | Test: cortar la subida a mitad → no queda foto y el reintento funciona. |
 | RF-24 | Test: eliminar una foto de prenda libera un lugar del cupo; eliminar la foto de una variante la deja sin foto y no libera cupo de la prenda. |
@@ -262,7 +268,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 | RF-58 | Test: cargar 90, 85 y 95 → se muestran 85, 90, 95; un repetido no se duplica; sin talles la prenda se ve sin talles; un conjunto no tiene talles. |
 | RF-59 | Test: ninguna pantalla muestra autor ni historial, y no hay campo de autor en las altas. |
 | RF-60 | Manual: tocar la foto de una prenda, de un conjunto y de una variante; el visor la muestra a pantalla completa con la versión guardada de hasta 1600 px, no la miniatura. Revisar a 390 px y en el Android real. |
-| RF-61 | Manual: abrir el visor y tocar «Cerrar»; se vuelve a la ficha desde la que se abrió y sus fotos siguen igual. |
+| RF-61 | Manual: abrir el visor y tocar «Cerrar»; se vuelve a la ficha desde la que se abrió y sus fotos siguen igual. Manual en el Android real: con la foto ampliada 2× y 4×, «Cerrar» sigue visible por encima de la foto y cierra el visor, y «anterior» y «siguiente» también reciben el toque. Verificación en Chrome DevTools con `transform` aplicado (T12). |
 | RF-62 | Manual: con dos o más fotos, usar anterior y siguiente y comprobar que cambia la foto sin cerrar el visor, en el orden de la ficha; con una sola foto los controles no aparecen. |
 | RF-63 | Manual: en el Android real, ampliar la foto con dos dedos y volver a reducir; el visor sigue abierto y en la misma foto. |
 | RNF-1 | Manual: probar la app en 390 px, sin desplazamiento de costado y con botones de al menos 44 px. |
@@ -287,6 +293,8 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - Eliminar o reemplazar una foto suelta permite corregir sin rehacer la ficha; en la prenda libera u ocupa el mismo lugar del cupo de cinco (RF-24, RF-25).
 - El visor muestra el archivo ya guardado de hasta 1600 píxeles, el mismo que aparece en la ficha, sin generar otra copia ni una miniatura nueva: alcanza para ver el detalle y no duplica fotos, que es justo lo que la compresión busca evitar (RF-60).
 - Tocar la miniatura abre el visor en vez de agrandar la tarjeta: la tira sigue chica para que la ficha cargue rápido y el detalle se ve a pantalla completa cuando la usuaria lo pide (RF-60).
+- Dos botones de foto y no uno: un solo botón «Cámara o galería» no deja elegir en el Android real, que abre siempre la galería. «Sacar foto» y «Elegir de la galería» son dos acciones explícitas, cada una con su botón, en la prenda, el conjunto y la variante, al agregar y al reemplazar; se mantiene la misma compresión y el mismo cupo, porque cambia el disparador, no el guardado (RF-21, RF-20, RF-25).
+- Los controles del visor van siempre por encima de la foto: con zoom la foto se agranda y puede quedar dibujada sobre la barra; si se queda con el toque, «Cerrar» deja de responder y no hay otra salida en el celular salvo el gesto del sistema. Por eso «Cerrar» y anterior/siguiente están en una capa superior y reciben el toque con cualquier ampliación, sin recortar la foto ni limitar el zoom a 4× (RF-61, RF-63).
 - El visor solo permite ver, pasar de foto y ampliar; no desliza, no cuenta fotos, no comparte, no descarga ni edita, porque la spec pide consultar rápido y cada acción extra suma pasos en el celular (RF-60 a RF-63).
 - Las variantes se pueden renombrar, cambiar de foto y eliminar con confirmación, y sus nombres son únicos dentro de la prenda para no confundir dos "Rojo" (RF-28, RF-29, RF-30).
 - Nombres de hasta 80 caracteres, con tildes, ñ y símbolos tal cual: 80 entra en la pantalla del celular y alcanza para una marca o un modelo, y los nombres reales llevan tildes y símbolos (RF-56, RF-57).

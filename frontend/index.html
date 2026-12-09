@@ -237,8 +237,13 @@
         <input id="variant-create-name" name="name" type="text" maxlength="80" required autocomplete="off">
       </div>
 
-      <input id="variant-create-photo" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
-      <button type="button" id="variant-create-photo-pick" class="add-button">Agregar foto (opcional)</button>
+      <input id="variant-create-photo-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="variant-create" aria-hidden="true" tabindex="-1">
+      <input id="variant-create-photo-gallery" class="file-input" type="file" accept="image/*" data-photo-context="variant-create" aria-hidden="true" tabindex="-1">
+      <div class="photo-choice-group">
+        <button type="button" id="variant-create-photo-camera-pick" class="add-button">Sacar foto</button>
+        <button type="button" id="variant-create-photo-gallery-pick" class="add-button">Elegir de la galería</button>
+      </div>
+      <p class="hint">La foto es opcional.</p>
       <p id="variant-create-photo-chosen" class="hint" hidden></p>
 
       <p id="variant-create-error" class="error" role="alert" hidden></p>
@@ -259,8 +264,13 @@
         <input id="variant-edit-name" name="name" type="text" maxlength="80" required autocomplete="off">
       </div>
 
-      <input id="variant-edit-photo" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
-      <button type="button" id="variant-edit-photo-pick" class="add-button">Cambiar foto (opcional)</button>
+      <input id="variant-edit-photo-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="variant-edit" aria-hidden="true" tabindex="-1">
+      <input id="variant-edit-photo-gallery" class="file-input" type="file" accept="image/*" data-photo-context="variant-edit" aria-hidden="true" tabindex="-1">
+      <div class="photo-choice-group">
+        <button type="button" id="variant-edit-photo-camera-pick" class="add-button">Sacar foto</button>
+        <button type="button" id="variant-edit-photo-gallery-pick" class="add-button">Elegir de la galería</button>
+      </div>
+      <p class="hint">La foto es opcional.</p>
       <p id="variant-edit-photo-chosen" class="hint" hidden></p>
 
       <p id="variant-edit-error" class="error" role="alert" hidden></p>
@@ -297,8 +307,13 @@
         <div id="set-create-pieces" class="pick-list" role="group" aria-label="Piezas del conjunto"></div>
       </div>
 
-      <input id="set-create-photos" class="file-input" type="file" accept="image/*" multiple aria-hidden="true" tabindex="-1">
-      <button type="button" id="set-create-photos-pick" class="add-button">Agregar fotos (opcional)</button>
+      <input id="set-create-photos-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="set-create" aria-hidden="true" tabindex="-1">
+      <input id="set-create-photos-gallery" class="file-input" type="file" accept="image/*" multiple data-photo-context="set-create" aria-hidden="true" tabindex="-1">
+      <div class="photo-choice-group">
+        <button type="button" id="set-create-photos-camera-pick" class="add-button">Sacar foto</button>
+        <button type="button" id="set-create-photos-gallery-pick" class="add-button">Elegir de la galería</button>
+      </div>
+      <p class="hint">Hasta cinco fotos.</p>
       <p id="set-create-photos-chosen" class="hint" hidden></p>
 
       <p id="set-create-error" class="error" role="alert" hidden></p>
@@ -443,9 +458,13 @@
         <textarea id="note-create-text" name="text" rows="4" maxlength="2000"></textarea>
       </div>
 
-      <input id="note-create-photos" class="file-input" type="file" accept="image/*" multiple aria-hidden="true" tabindex="-1">
-      <button type="button" id="note-create-photos-pick" class="add-button">Agregar fotos (opcional)</button>
-      <p class="hint">Hasta cinco fotos, con la cámara o la galería.</p>
+      <input id="note-create-photos-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="note-create" aria-hidden="true" tabindex="-1">
+      <input id="note-create-photos-gallery" class="file-input" type="file" accept="image/*" multiple data-photo-context="note-create" aria-hidden="true" tabindex="-1">
+      <div class="photo-choice-group">
+        <button type="button" id="note-create-photos-camera-pick" class="add-button">Sacar foto</button>
+        <button type="button" id="note-create-photos-gallery-pick" class="add-button">Elegir de la galería</button>
+      </div>
+      <p class="hint">Hasta cinco fotos.</p>
       <p id="note-create-photos-chosen" class="hint" hidden></p>
 
       <p id="note-create-error" class="error" role="alert" hidden></p>
@@ -509,9 +528,12 @@
     </button>
   </dialog>
 
-  <input id="photo-add-input" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
-  <input id="photo-replace-input" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
-  <input id="note-photo-add-input" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
+  <input id="photo-add-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="photo-add" aria-hidden="true" tabindex="-1">
+  <input id="photo-add-gallery" class="file-input" type="file" accept="image/*" data-photo-context="photo-add" aria-hidden="true" tabindex="-1">
+  <input id="photo-replace-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="photo-replace" aria-hidden="true" tabindex="-1">
+  <input id="photo-replace-gallery" class="file-input" type="file" accept="image/*" data-photo-context="photo-replace" aria-hidden="true" tabindex="-1">
+  <input id="note-photo-add-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="note-add" aria-hidden="true" tabindex="-1">
+  <input id="note-photo-add-gallery" class="file-input" type="file" accept="image/*" data-photo-context="note-add" aria-hidden="true" tabindex="-1">
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 

@@ -20,7 +20,9 @@ import { invalidateAll, loadGarment } from "../data.js";
 import { openPhotoViewer } from "../photo-viewer.js";
 import { renderMemberships, renderSetPieces } from "./sets.js";
 import {
+  bindPhotoPicker,
   clearError,
+  clickPhotoInput,
   closeDialog,
   confirmAction,
   el,
@@ -30,6 +32,8 @@ import {
   isRouteActive,
   loadingView,
   parseSizes,
+  photoChoiceButtons,
+  pickedPhoto,
   renderView,
   setBusy,
   setShell,
@@ -112,12 +116,19 @@ function photoCard(garment, photo) {
       el("button", {
         className: "secondary",
         attrs: { type: "button" },
-        text: "Reemplazar",
+        text: "Sacar foto",
         onClick: () => {
           replaceTarget = photo;
-          const input = document.getElementById("photo-replace-input");
-          input.value = "";
-          input.click();
+          clickPhotoInput("photo-replace-camera");
+        },
+      }),
+      el("button", {
+        className: "secondary",
+        attrs: { type: "button" },
+        text: "Elegir de la galería",
+        onClick: () => {
+          replaceTarget = photo;
+          clickPhotoInput("photo-replace-gallery");
         },
       }),
       el("button", {
@@ -133,31 +144,17 @@ function photoCard(garment, photo) {
 function photoStrip(garment) {
   const photos = garment.photos || [];
   const canAdd = photos.length < 5;
-  const add = el(
-    "button",
-    {
-      className: "photo-add",
-      attrs: {
-        type: "button",
-        "aria-label": "Agregar foto con la cámara o la galería",
-        disabled: !canAdd,
-      },
-      onClick: () => {
-        if (canAdd) {
-          const input = document.getElementById("photo-add-input");
-          input.value = "";
-          input.click();
-        }
-      },
-    },
-    [
-      icon("camera", 30),
-      el("span", { text: "Cámara o galería" }),
-      canAdd
-        ? null
-        : el("small", { text: "Ya hay cinco fotos" }),
-    ],
-  );
+  const add = el("div", { className: "photo-add" }, [
+    photoChoiceButtons({
+      className: "photo-add-choices",
+      disabled: !canAdd,
+      onCamera: () => clickPhotoInput("photo-add-camera"),
+      onGallery: () => clickPhotoInput("photo-add-gallery"),
+    }),
+    canAdd
+      ? null
+      : el("small", { text: "Ya hay cinco fotos" }),
+  ]);
 
   const cards = photos.map((photo) => photoCard(garment, photo));
 
@@ -732,7 +729,8 @@ function openSetEdit() {
 function openVariantCreate() {
   const form = document.getElementById("variant-create-form");
   form.reset();
-  document.getElementById("variant-create-photo").value = "";
+  document.getElementById("variant-create-photo-camera").value = "";
+  document.getElementById("variant-create-photo-gallery").value = "";
   const chosen = document.getElementById("variant-create-photo-chosen");
   chosen.textContent = "";
   chosen.hidden = true;
@@ -744,7 +742,8 @@ function openVariantCreate() {
 function openVariantEdit(variant) {
   variantEditTarget = variant;
   document.getElementById("variant-edit-name").value = variant.name;
-  document.getElementById("variant-edit-photo").value = "";
+  document.getElementById("variant-edit-photo-camera").value = "";
+  document.getElementById("variant-edit-photo-gallery").value = "";
   const chosen = document.getElementById("variant-edit-photo-chosen");
   chosen.textContent = "";
   chosen.hidden = true;
@@ -867,19 +866,6 @@ function openArchiveToggle() {
   });
 }
 
-function showChosenPhoto(inputId, labelId) {
-  const file = document.getElementById(inputId).files[0];
-  const label = document.getElementById(labelId);
-
-  if (file) {
-    label.textContent = `Foto elegida: ${file.name}`;
-    label.hidden = false;
-  } else {
-    label.textContent = "";
-    label.hidden = true;
-  }
-}
-
 document
   .getElementById("garment-edit-form")
   .addEventListener("submit", async (event) => {
@@ -948,69 +934,65 @@ document
     }
   });
 
-document
-  .getElementById("photo-add-input")
-  .addEventListener("change", async (event) => {
-    const input = event.currentTarget;
-    const file = input.files[0];
-    if (!file || !data) {
-      return;
-    }
+for (const inputId of ["photo-add-camera", "photo-add-gallery"]) {
+  document
+    .getElementById(inputId)
+    .addEventListener("change", async (event) => {
+      const input = event.currentTarget;
+      const file = input.files[0];
+      if (!file || !data) {
+        return;
+      }
 
-    try {
-      await uploadGarmentPhoto(data.garment.id, file);
-      input.value = "";
-      invalidateAll();
-      await reload();
-    } catch (error) {
-      input.value = "";
-      toast(error.message);
-    }
-  });
+      try {
+        await uploadGarmentPhoto(data.garment.id, file);
+        input.value = "";
+        invalidateAll();
+        await reload();
+      } catch (error) {
+        input.value = "";
+        toast(error.message);
+      }
+    });
+}
 
-document
-  .getElementById("photo-replace-input")
-  .addEventListener("change", async (event) => {
-    const input = event.currentTarget;
-    const file = input.files[0];
-    if (!file || !replaceTarget) {
-      return;
-    }
+for (const inputId of ["photo-replace-camera", "photo-replace-gallery"]) {
+  document
+    .getElementById(inputId)
+    .addEventListener("change", async (event) => {
+      const input = event.currentTarget;
+      const file = input.files[0];
+      if (!file || !replaceTarget) {
+        return;
+      }
 
-    try {
-      await replacePhoto(replaceTarget.id, file);
-      input.value = "";
-      invalidateAll();
-      await reload();
-    } catch (error) {
-      input.value = "";
-      toast(error.message);
-    }
-  });
+      try {
+        await replacePhoto(replaceTarget.id, file);
+        input.value = "";
+        invalidateAll();
+        await reload();
+      } catch (error) {
+        input.value = "";
+        toast(error.message);
+      }
+    });
+}
 
-document
-  .getElementById("variant-create-photo-pick")
-  .addEventListener("click", () => {
-    document.getElementById("variant-create-photo").click();
-  });
+bindPhotoPicker({
+  cameraId: "variant-create-photo-camera",
+  galleryId: "variant-create-photo-gallery",
+  cameraButtonId: "variant-create-photo-camera-pick",
+  galleryButtonId: "variant-create-photo-gallery-pick",
+  labelId: "variant-create-photo-chosen",
+});
 
-document
-  .getElementById("variant-create-photo")
-  .addEventListener("change", () => {
-    showChosenPhoto("variant-create-photo", "variant-create-photo-chosen");
-  });
-
-document
-  .getElementById("variant-edit-photo-pick")
-  .addEventListener("click", () => {
-    document.getElementById("variant-edit-photo").click();
-  });
-
-document
-  .getElementById("variant-edit-photo")
-  .addEventListener("change", () => {
-    showChosenPhoto("variant-edit-photo", "variant-edit-photo-chosen");
-  });
+bindPhotoPicker({
+  cameraId: "variant-edit-photo-camera",
+  galleryId: "variant-edit-photo-gallery",
+  cameraButtonId: "variant-edit-photo-camera-pick",
+  galleryButtonId: "variant-edit-photo-gallery-pick",
+  labelId: "variant-edit-photo-chosen",
+});
 
 document
   .getElementById("variant-create-form")
@@ -1027,7 +1009,10 @@ document
     try {
       await createVariant(data.garment.id, {
         name: document.getElementById("variant-create-name").value,
-        file: document.getElementById("variant-create-photo").files[0],
+        file: pickedPhoto(
+          "variant-create-photo-camera",
+          "variant-create-photo-gallery",
+        ),
       });
       invalidateAll();
       closeDialog("variant-create-sheet");
@@ -1055,7 +1040,10 @@ document
     try {
       await updateVariant(variantEditTarget.id, {
         name: document.getElementById("variant-edit-name").value,
-        file: document.getElementById("variant-edit-photo").files[0],
+        file: pickedPhoto(
+          "variant-edit-photo-camera",
+          "variant-edit-photo-gallery",
+        ),
       });
       invalidateAll();
       closeDialog("variant-edit-sheet");

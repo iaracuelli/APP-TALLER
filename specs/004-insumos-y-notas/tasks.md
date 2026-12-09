@@ -153,6 +153,14 @@
 
 ---
 
+## Corrección de campo: dos botones de foto (cámara y galería)
+
+**RF-30 no se duplica.** La corrección se implementa en la tarea **T11 de la spec 001** (`specs/001-fichas-y-carpetas/tasks.md`), porque el componente de fotos es compartido: los mismos dos botones —«Sacar foto» y «Elegir de la galería»— se usan en prendas, variantes y notas, y duplicar la tarea dejaría dos lugares donde arreglar lo mismo. En la 004 no se agrega una tarea nueva: el alta de nota y la nota abierta se re-verifican con la prueba manual descripta en T11 (pasos 4 y 5) y con el test de contrato `backend/tests/test_frontend_photo_inputs.py`, que incluye los contextos `note-create` y `note-add`.
+
+**Alcance en esta spec:** RF-30 (dos acciones separadas al crear una nota y al agregar una foto a una nota abierta), sin cambios en el cupo de cinco (RF-27, RF-28), en la compresión (RF-29) ni en la ausencia de reemplazo de foto (RF-33). La trazabilidad de RF-30 en `spec.md` apunta a T11 de la 001. El visor de notas hereda además la corrección del visor de la 001 (T12: «Cerrar» por encima del zoom).
+
+---
+
 ## Al cerrar cada tarea
 
 - `pytest` en verde antes de marcar los criterios; con rojo, la tarea no está hecha.

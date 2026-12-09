@@ -12,6 +12,7 @@ import {
 } from "../data.js";
 import {
   clearError,
+  clickPhotoInput,
   closeDialog,
   confirmAction,
   el,
@@ -73,7 +74,8 @@ export async function openSetCreate({ snapshot, folderId, onCreated }) {
   }
   select.value = String(folderId);
 
-  document.getElementById("set-create-photos").value = "";
+  document.getElementById("set-create-photos-camera").value = "";
+  document.getElementById("set-create-photos-gallery").value = "";
   const chosen = document.getElementById("set-create-photos-chosen");
   chosen.textContent = "";
   chosen.hidden = true;
@@ -270,15 +272,24 @@ export function renderMemberships(sets) {
   );
 }
 
-document
-  .getElementById("set-create-photos-pick")
-  .addEventListener("click", () => {
-    document.getElementById("set-create-photos").click();
-  });
+for (const [buttonId, inputId, otherId] of [
+  [
+    "set-create-photos-camera-pick",
+    "set-create-photos-camera",
+    "set-create-photos-gallery",
+  ],
+  [
+    "set-create-photos-gallery-pick",
+    "set-create-photos-gallery",
+    "set-create-photos-camera",
+  ],
+]) {
+  document
+    .getElementById(buttonId)
+    .addEventListener("click", () => clickPhotoInput(inputId));
 
-document
-  .getElementById("set-create-photos")
-  .addEventListener("change", (event) => {
+  document.getElementById(inputId).addEventListener("change", (event) => {
+    document.getElementById(otherId).value = "";
     const files = event.currentTarget.files;
     const label = document.getElementById("set-create-photos-chosen");
     if (files.length > 0) {
@@ -289,6 +300,7 @@ document
       label.hidden = true;
     }
   });
+}
 
 document
   .getElementById("set-create-form")
@@ -299,7 +311,10 @@ document
     const pieceIds = [
       ...form.querySelectorAll('input[name="piece"]:checked'),
     ].map((input) => Number(input.value));
-    const files = [...document.getElementById("set-create-photos").files];
+    const files = [
+      ...document.getElementById("set-create-photos-camera").files,
+      ...document.getElementById("set-create-photos-gallery").files,
+    ];
 
     if (pieceIds.length === 0) {
       showError("set-create-error", "Agregá al menos una pieza.");

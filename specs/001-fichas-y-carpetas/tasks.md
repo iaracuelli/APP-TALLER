@@ -1,6 +1,6 @@
 # Tareas 001 · Fichas de prendas y carpetas
 
-> 11 tareas (T0 a T10) y una ronda de correcciones de la validación. Se hacen en orden: cada una deja `pytest` en verde y la app usable.
+> 13 tareas (T0 a T12): once de implementación, una ronda de correcciones de la validación y dos correcciones de campo pedidas por el usuario. Se hacen en orden: cada una deja `pytest` en verde y la app usable.
 > **Ninguna tarea se da por hecha con `pytest` en rojo.** La última (T9, rendimiento) es la recortable si hay que reducir alcance: las nueve anteriores funcionan sin ella.
 
 ---
@@ -219,6 +219,67 @@
 
 ---
 
+## T11 · Dos botones de foto (cámara y galería) 🟡
+
+**Objetivo:** que en el Android real cada acción de foto tenga su propio botón —«Sacar foto» abre la cámara y «Elegir de la galería» abre la galería—, al cargar una ficha o una nota y también al agregar o reemplazar una foto en una ficha o una nota ya abierta, sin cambiar la compresión, el cupo de cinco ni los avisos. Corrección de campo del 09/12/2026 pedida por el usuario.
+
+**RF:** RF-21 de la 001 (prenda, conjunto y variante; agregar y reemplazar) y RF-30 de la 004 (alta de nota y nota abierta). Re-verifica RF-18, RF-20, RF-25 y RF-38 de la 001 y RF-27, RF-29 y RF-33 de la 004 (mismo cupo, misma compresión, sin reemplazo de foto en notas), RNF-1 (44 px) y RNF-4 (textos en español).
+
+**Archivos:** `frontend/index.html` (cada input de foto se parte en dos, con un `data-photo-context` por lugar: `photo-add` → `photo-add-camera`/`photo-add-gallery`, `photo-replace` → `photo-replace-camera`/`photo-replace-gallery`, `set-create` → `set-create-photos-camera`/`-gallery`, `variant-create` → `variant-create-photo-camera`/`-gallery`, `variant-edit` → `variant-edit-photo-camera`/`-gallery`, `note-create` → `note-create-photos-camera`/`-gallery`, `note-add` → `note-photo-add-camera`/`-gallery`; y dos botones de 44 px en cada lugar), `frontend/js/views/garment.js` (tira de fotos, «Reemplazar» de cada foto y hojas de variante), `frontend/js/views/sets.js` (alta de conjunto, si conserva su propio input), `frontend/js/views/notes.js` (alta de nota y «Agregar foto» de la nota abierta), `frontend/css/styles.css` (dos botones por lugar, de 44 px, sin tocar colores), `docs/design.md` (ficha de prenda y Notas: «Cámara o galería» pasa a «Sacar foto» y «Elegir de la galería», sin cambiar colores ni medidas), `backend/tests/test_frontend_photo_inputs.py` (nuevo: test de contrato que lee `frontend/index.html`).
+
+**Tests primero:**
+- En `backend/tests/test_frontend_photo_inputs.py`, un test de contrato que lea `frontend/index.html` con `Path(...).read_text(encoding="utf-8")`, agrupe los `<input type="file" accept="image/*">` por su `data-photo-context` y exija, para cada contexto (`photo-add`, `photo-replace`, `set-create`, `variant-create`, `variant-edit`, `note-create`, `note-add`), exactamente dos inputs: uno con `capture="environment"` y otro sin `capture`. Además, que no quede ningún contexto con un solo input. Se escribe antes del frontend y se espera **en rojo** (hoy hay un input por contexto); no toca backend ni la base.
+- `node --check` sobre `garment.js`, `sets.js`, `notes.js` y `ui.js` antes de abrir el navegador, y `pytest` completo en verde con el test nuevo.
+
+**Prueba manual (Android real, después de los tests):**
+1. Ficha de prenda sin fotos: en la tira se ven «Sacar foto» y «Elegir de la galería»; «Sacar foto» abre la cámara y guarda la foto comprimida, y «Elegir de la galería» abre la galería y guarda la elegida.
+2. Ficha de prenda con una foto: «Reemplazar» ofrece las dos acciones; reemplazar con la cámara y con la galería mantiene el total de fotos y el cupo.
+3. Variante: al crearla y al editarla, cada botón abre lo que corresponde y la variante queda con su foto sin consumir cupo de la prenda.
+4. Nota nueva: los dos botones están en la hoja; «Elegir de la galería» permite elegir varias y «Sacar foto» toma una por vez, respetando el máximo de cinco.
+5. Nota abierta con menos de cinco fotos: «Agregar foto» ofrece los dos botones y la foto aparece al final de la tira; con cinco, no se ofrece ninguno.
+6. Conjunto: se comporta igual que una prenda.
+En todos los casos, ningún botón abre la opción del otro y los avisos de error son los mismos de antes.
+
+**Hecho cuando:**
+- [x] El test de contrato nuevo arranca en rojo y queda en verde; `pytest` completo en verde y `node --check` sin errores.
+- [ ] En prenda, conjunto y variante hay dos botones separados, «Sacar foto» y «Elegir de la galería», al agregar y al reemplazar, y cada uno abre lo que dice (RF-21). **Pendiente de prueba manual en el Android real.**
+- [ ] En el alta de una nota y en una nota abierta hay dos botones separados, con el mismo cupo y los mismos avisos (RF-30 de la 004). **Pendiente de prueba manual en el Android real.**
+- [x] La compresión a 1600 px, el cupo de cinco y el rechazo de archivos inválidos no cambian; no se tocó el backend ni el modelo de datos.
+- [x] `docs/design.md` dice en la ficha y en Notas «Sacar foto» y «Elegir de la galería», sin cambios de colores ni de medidas.
+- [x] A 390 px los dos botones se ven completos, miden al menos 44 px y no generan scroll horizontal (RNF-1); los textos están en español.
+- [ ] La prueba manual del Android real de arriba quedó hecha y recién entonces se marcan los criterios de RF-21 y RF-30.
+
+> Verificación local (09/12/2026): `pytest` 487 tests en verde y `node --check` sin errores. En Chrome DevTools a 390 px se comprobaron los dos botones en tira de prenda/conjunto, en reemplazar, en alta/edición de variante, en alta de conjunto, en alta de nota y en nota abierta (con y sin fotos): todos miden al menos 44 px, sin scroll horizontal y con los textos en español; cada botón dispara su input (cámara con `capture="environment"`, galería sin `capture`) y la galería conserva `multiple` en alta de nota y de conjunto. Falta la prueba física en el Android real (T11, pasos 1 a 6).
+
+---
+
+## T12 · Controles del visor por encima del zoom 🟡
+
+**Objetivo:** que «Cerrar», «anterior» y «siguiente» del visor estén siempre visibles y por encima de la foto y reciban el toque con cualquier ampliación (1× a 4×), sin cambiar el zoom, la navegación ni el tamaño de los controles. Corrección de campo del 09/12/2026 pedida por el usuario.
+
+**RF:** RF-61 de la 001. Re-verifica RF-60, RF-62, RF-63, RNF-1 (44 px) y RNF-4 (textos en español), y RF-34 a RF-37 de la 004 (el visor es compartido).
+
+**Archivos:** `frontend/css/styles.css` (capas del visor: `.viewer` con `isolation: isolate`, `.viewer-bar` con `position: relative` y `z-index` por encima de `.viewer-photo`/`.viewer-image`, `.viewer-arrow` en la misma capa y `pointer-events` explícitos), `frontend/index.html` (solo si hace falta reordenar la barra y las flechas; sin cambiar textos ni `aria-label`), `frontend/js/photo-viewer.js` (solo si el `setPointerCapture` de la imagen sigue robando el toque después del arreglo de capas; el zoom y la navegación no se reescriben). Sin cambios de backend.
+
+**Tests primero:** no aplica pytest (es CSS y capas). Antes de tocar el CSS, reproducir el fallo en Chrome DevTools: abrir una ficha con fotos, abrir el visor, aplicar `transform: scale(4)` sobre `#viewer-image` por `evaluate` y comprobar que `document.elementFromPoint(x, y)` en el centro de «Cerrar» devuelve la imagen y no el botón. Después del cambio, el mismo chequeo debe devolver el botón y `element.click()` sobre `#viewer-close` debe dejar `#photo-viewer` sin `open`. Si se toca `photo-viewer.js`, pasar `node --check`.
+
+**Prueba manual (Chrome DevTools a 390 px y Android real):**
+1. Chrome DevTools con `emulate({viewport: "390x844x3,mobile,touch"})`: abrir el visor de una ficha con dos fotos, aplicar `scale(2)` y `scale(4)` por `evaluate` y comprobar que «Cerrar» y las flechas se ven por encima de la foto, que `document.elementFromPoint` en el centro de cada control devuelve el control y que al tocarlo responde (cierra o cambia de foto).
+2. Android real, foto con dos o más: ampliar con dos dedos hasta 2× y tocar «Cerrar» → el visor se cierra y vuelve a la ficha desde la que se abrió. Repetir con 4×.
+3. Android real, con la foto en 2× y 4×: tocar «anterior» y «siguiente» → cambia la foto sin cerrar el visor y el zoom vuelve a 1×; la ficha de abajo no quedó ampliada ni desplazada (RNF-1).
+4. Con una sola foto no aparecen las flechas y «Cerrar» funciona igual con zoom.
+5. La foto sigue siendo la versión guardada de hasta 1600 px (RF-60) y todos los textos siguen en español.
+
+**Hecho cuando:**
+- [x] El chequeo en Chrome DevTools con `transform: scale(2)` y `scale(4)` devuelve «Cerrar» y las flechas (no la imagen) y los botones responden al toque.
+- [ ] En el Android real, con zoom 2× y 4×, «Cerrar» cierra el visor y «anterior»/«siguiente» cambian de foto sin cerrarlo (RF-61, RF-62, RF-63).
+- [x] Los controles siguen midiendo al menos 44 px, el visor sigue a pantalla completa con la foto entera y no hay scroll horizontal (RNF-1).
+- [x] No se cambió la lógica del zoom (1 a 4), ni los textos, ni el backend; `pytest` sigue en verde.
+
+> Verificación local (09/12/2026): antes del cambio, con `scale(2)` y `scale(4)` sobre `#viewer-image`, `document.elementFromPoint` en el centro de «Cerrar» devolvía la imagen (fallo reproducido); las flechas ya devolvían su botón por el `z-index: 1` previo. Después del cambio, el mismo chequeo con `scale(2)` y `scale(4)` devuelve `viewer-close`, `viewer-prev` y `viewer-next`; `next.click()` con 4× cambia la foto sin cerrar el visor (el zoom vuelve a 1×) y `close.click()` con 2× deja `#photo-viewer` sin `open`. «Cerrar» mide 84×48 px y las flechas 44×44 px; la página queda en 390 px, sin scroll horizontal (`scrollWidth = 390`, `visualViewport.scale = 1`). `pytest`: 487 en verde. Falta la prueba física en el Android real (pasos 2 a 4).
+
+---
+
 ## Correcciones de la validación (primera vuelta) ✅
 
 **RF:** RF-2, RF-8, RF-11, RF-21, RF-27, RF-34, RF-35, RF-38, RF-49.
@@ -227,7 +288,7 @@
 
 **Hecho cuando:**
 - [x] Borrar prenda, carpeta o marca muestra el aviso con los conjuntos que quedaron vacíos antes de navegar.
-- [x] Los inputs de foto ya no fuerzan la cámara (`capture` eliminado); queda pendiente la prueba en el Android real.
+- [x] Los inputs de foto ya no fuerzan la cámara (`capture` eliminado); queda pendiente la prueba en el Android real. **Reemplazado por T11 (corrección de campo del 09/12/2026):** en el Android real eso dejó solo la galería, así que ahora hay dos botones, «Sacar foto» y «Elegir de la galería».
 - [x] `PATCH /api/garments/<set>` rechaza `fabric` con `SET_FABRIC`.
 - [x] La ruta de la interfaz usa `>` en ficha, migas, opciones y Archivadas.
 - [x] Las confirmaciones de borrado muestran siempre carpetas, prendas, variantes y fotos, aunque sean 0.
