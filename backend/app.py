@@ -2182,15 +2182,35 @@ def create_app(config=None):
 
     @app.patch("/api/supplies/<int:supply_id>")
     def update_supply(supply_id):
-        """Tilda o destilda sin confirmación; no edita nombre ni cantidad (RF-10, RF-11)."""
+        """Edita nombre y cantidad o cambia la tilde, sin confirmación.
+
+        Si viene `name` o `quantity`, la pareja completa se valida antes de
+        guardar: un error no deja media edición (RF-45 a RF-51, RF-59).
+        """
         supply = db.session.get(Supply, supply_id)
         if supply is None:
             return _error_response(errors.SUPPLY_NOT_FOUND)
 
-        bought = _request_payload().get("bought")
-        if not isinstance(bought, bool):
-            return _error_response(errors.SUPPLY_INVALID_BOUGHT)
+        payload = _request_payload()
 
+        bought = supply.bought
+        if "bought" in payload:
+            if not isinstance(payload["bought"], bool):
+                return _error_response(errors.SUPPLY_INVALID_BOUGHT)
+            bought = payload["bought"]
+
+        name, quantity = supply.name, supply.quantity
+        if "name" in payload or "quantity" in payload:
+            result = supplies.normalize(
+                payload.get("name", supply.name),
+                payload.get("quantity", supply.quantity),
+            )
+            if isinstance(result, errors.Error):
+                return _error_response(result)
+            name, quantity = result
+
+        supply.name = name
+        supply.quantity = quantity
         supply.bought = bought
         db.session.commit()
         return jsonify({"supply": _supply_json(supply)})
@@ -2229,6 +2249,30 @@ def create_app(config=None):
         note = db.session.get(Note, note_id)
         if note is None:
             return _error_response(errors.NOTE_NOT_FOUND)
+        return jsonify({"note": _note_json(note)})
+
+    @app.patch("/api/notes/<int:note_id>")
+    def update_note(note_id):
+        """Edita título y texto sin tocar fotos, fecha de alta ni orden.
+
+        Reutiliza `notes.normalize`: recorta, exige el título, acepta el texto
+        vacío, normaliza los finales de línea y aplica los mismos máximos
+        (RF-52 a RF-59).
+        """
+        note = db.session.get(Note, note_id)
+        if note is None:
+            return _error_response(errors.NOTE_NOT_FOUND)
+
+        payload = _request_payload()
+        result = notes.normalize(
+            payload.get("title", note.title),
+            payload.get("text", note.text),
+        )
+        if isinstance(result, errors.Error):
+            return _error_response(result)
+
+        note.title, note.text = result
+        db.session.commit()
         return jsonify({"note": _note_json(note)})
 
     @app.post("/api/notes")

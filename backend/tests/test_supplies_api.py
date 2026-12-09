@@ -50,6 +50,10 @@ def toggle(client, supply_id, bought):
     return client.patch(f"/api/supplies/{supply_id}", json={"bought": bought})
 
 
+def edit_supply(client, supply_id, **fields):
+    return client.patch(f"/api/supplies/{supply_id}", json=fields)
+
+
 # --- Lista y alta ------------------------------------------------------------
 
 
@@ -219,18 +223,18 @@ def test_toggle_does_not_ask_for_confirmation_and_moves_group(client):
     assert listed(client)["counts"] == {"pending": 3, "bought": 0}
 
 
-def test_toggle_ignores_fields_other_than_bought(client):
+def test_patch_accepts_bought_name_and_quantity_together(client):
     supply = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
 
     response = client.patch(
         f"/api/supplies/{supply['id']}",
-        json={"bought": True, "name": "Otro", "quantity": "9 metros"},
+        json={"bought": True, "name": "Botones", "quantity": "3 botones"},
     )
 
     assert response.status_code == 200, response.get_json()
     updated = response.get_json()["supply"]
-    assert updated["name"] == "Elástico"
-    assert updated["quantity"] == "2 metros"
+    assert updated["name"] == "Botones"
+    assert updated["quantity"] == "3 botones"
     assert updated["bought"] is True
 
 
@@ -429,6 +433,182 @@ def test_responses_do_not_include_author_or_history(client):
     assert set(preview["counts"]) == {"bought"}
 
 
+# --- Edición ----------------------------------------------------------------
+
+
+def test_edit_supply_changes_name_and_quantity_without_deleting(client):
+    supply = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
+
+    response = edit_supply(
+        client, supply["id"], name="Botones", quantity="3 botones"
+    )
+
+    assert response.status_code == 200, response.get_json()
+    updated = response.get_json()["supply"]
+    assert updated == {
+        "id": supply["id"],
+        "name": "Botones",
+        "quantity": "3 botones",
+        "bought": False,
+    }
+    assert supplies_of(client) == [updated]
+
+
+@pytest.mark.parametrize("raw_name", ["", "   "])
+def test_edit_with_empty_name_is_rejected_and_keeps_both_values(
+    client, raw_name
+):
+    supply = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
+
+    response = edit_supply(
+        client, supply["id"], name=raw_name, quantity="9 metros"
+    )
+
+    assert response.status_code == 400, response.get_json()
+    error = response.get_json()["error"]
+    assert error["code"] == "SUPPLY_NAME_REQUIRED"
+    assert error["message"] == "el nombre es obligatorio"
+    assert supplies_of(client) == [supply]
+
+
+@pytest.mark.parametrize("raw_quantity", ["", "   "])
+def test_edit_with_empty_quantity_is_rejected_and_keeps_both_values(
+    client, raw_quantity
+):
+    supply = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
+
+    response = edit_supply(
+        client, supply["id"], name="Botones", quantity=raw_quantity
+    )
+
+    assert response.status_code == 400, response.get_json()
+    error = response.get_json()["error"]
+    assert error["code"] == "SUPPLY_QUANTITY_REQUIRED"
+    assert error["message"] == "la cantidad es obligatoria"
+    assert supplies_of(client) == [supply]
+
+
+def test_edit_name_of_80_is_accepted_and_81_is_rejected(client):
+    supply = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
+
+    accepted = edit_supply(
+        client, supply["id"], name="a" * 80, quantity="x"
+    )
+    assert accepted.status_code == 200, accepted.get_json()
+    assert accepted.get_json()["supply"]["name"] == "a" * 80
+
+    before = supplies_of(client)
+    rejected = edit_supply(
+        client, supply["id"], name="b" * 81, quantity="otra"
+    )
+
+    assert rejected.status_code == 400, rejected.get_json()
+    error = rejected.get_json()["error"]
+    assert error["code"] == "SUPPLY_NAME_TOO_LONG"
+    assert error["message"] == "el máximo es 80 caracteres"
+    assert supplies_of(client) == before
+
+
+def test_edit_quantity_of_40_is_accepted_and_41_is_rejected(client):
+    supply = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
+
+    accepted = edit_supply(
+        client, supply["id"], name="Elástico", quantity="a" * 40
+    )
+    assert accepted.status_code == 200, accepted.get_json()
+    assert accepted.get_json()["supply"]["quantity"] == "a" * 40
+
+    before = supplies_of(client)
+    rejected = edit_supply(
+        client, supply["id"], name="Elástico", quantity="b" * 41
+    )
+
+    assert rejected.status_code == 400, rejected.get_json()
+    error = rejected.get_json()["error"]
+    assert error["code"] == "SUPPLY_QUANTITY_TOO_LONG"
+    assert error["message"] == "el máximo es 40 caracteres"
+    assert supplies_of(client) == before
+
+
+def test_edit_trims_outer_spaces_and_keeps_free_text_quantities(client):
+    supply = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
+
+    trimmed = edit_supply(
+        client, supply["id"], name="  Elástico  ", quantity=" 2 metros "
+    )
+    assert trimmed.status_code == 200, trimmed.get_json()
+    assert trimmed.get_json()["supply"]["name"] == "Elástico"
+    assert trimmed.get_json()["supply"]["quantity"] == "2 metros"
+
+    half = edit_supply(
+        client, supply["id"], name="Cinta", quantity="1/2 metro"
+    )
+    assert half.get_json()["supply"]["quantity"] == "1/2 metro"
+
+    little = edit_supply(
+        client, supply["id"], name="Entretela", quantity="un poco"
+    )
+    assert little.get_json()["supply"]["quantity"] == "un poco"
+
+
+def test_edit_one_field_keeps_the_other(client):
+    supply = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
+
+    renamed = edit_supply(client, supply["id"], name="Elástico ancho")
+
+    assert renamed.status_code == 200, renamed.get_json()
+    assert renamed.get_json()["supply"]["name"] == "Elástico ancho"
+    assert renamed.get_json()["supply"]["quantity"] == "2 metros"
+
+    requantified = edit_supply(client, supply["id"], quantity="3 metros")
+
+    assert requantified.status_code == 200, requantified.get_json()
+    assert requantified.get_json()["supply"]["name"] == "Elástico ancho"
+    assert requantified.get_json()["supply"]["quantity"] == "3 metros"
+
+
+def test_edit_keeps_bought_state_and_position_in_the_list(client):
+    first = add_supply(client, "Aguja", "1").get_json()["supply"]
+    second = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
+    third = add_supply(client, "Tiza", "2").get_json()["supply"]
+    toggle(client, second["id"], True)
+
+    order_before = [row["id"] for row in supplies_of(client)]
+    bought_before = {
+        row["id"]: row["bought"] for row in supplies_of(client)
+    }
+    assert order_before == [first["id"], third["id"], second["id"]]
+
+    pending = edit_supply(
+        client, first["id"], name="Aguja fina", quantity="2"
+    )
+    bought = edit_supply(
+        client, second["id"], name="Elástico ancho", quantity="3 metros"
+    )
+
+    assert pending.status_code == 200, pending.get_json()
+    assert bought.status_code == 200, bought.get_json()
+    rows = supplies_of(client)
+    assert [row["id"] for row in rows] == order_before
+    assert {row["id"]: row["bought"] for row in rows} == bought_before
+    assert rows[0]["name"] == "Aguja fina"
+    assert rows[2]["name"] == "Elástico ancho"
+    assert rows[2]["bought"] is True
+
+
+def test_edit_does_not_ask_for_confirmation_or_return_author(client):
+    supply = add_supply(client, "Elástico", "2 metros").get_json()["supply"]
+
+    response = edit_supply(
+        client, supply["id"], name="Botones", quantity="3 botones"
+    )
+
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()
+    assert set(body) == {"supply"}
+    assert set(body["supply"]) == {"id", "name", "quantity", "bought"}
+
+
 # --- 404 ---------------------------------------------------------------------
 
 
@@ -443,6 +623,17 @@ def test_patch_of_a_missing_supply_returns_404(client):
 
 def test_delete_of_a_missing_supply_returns_404(client):
     response = client.delete("/api/supplies/999?confirm=true")
+
+    assert response.status_code == 404, response.get_json()
+    error = response.get_json()["error"]
+    assert error["code"] == "SUPPLY_NOT_FOUND"
+    assert error["message"] == "no existe el insumo"
+
+
+def test_edit_of_a_missing_supply_returns_404(client):
+    response = edit_supply(
+        client, 999, name="Elástico", quantity="2 metros"
+    )
 
     assert response.status_code == 404, response.get_json()
     error = response.get_json()["error"]

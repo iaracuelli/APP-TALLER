@@ -7,6 +7,7 @@ import {
   listSupplies,
   previewSuppliesClear,
   setSupplyBought,
+  updateSupply,
 } from "../api.js";
 import {
   clearError,
@@ -30,6 +31,7 @@ import {
 
 let activeToken = 0;
 let current = null;
+let editingSupply = null;
 
 function countsLabel(counts) {
   const parts = [];
@@ -70,6 +72,10 @@ function supplyRow(supply) {
       ]),
       iconButton(`Acciones de ${supply.name}`, "more", () =>
         openActions(supply.name, [
+          {
+            label: "Editar",
+            onSelect: () => openEdit(supply),
+          },
           {
             label: "Borrar insumo",
             danger: true,
@@ -185,6 +191,17 @@ function openCreate() {
   document.getElementById("supply-create-name").focus();
 }
 
+function openEdit(supply) {
+  editingSupply = supply;
+  const form = document.getElementById("supply-edit-form");
+  form.reset();
+  document.getElementById("supply-edit-name").value = supply.name;
+  document.getElementById("supply-edit-quantity").value = supply.quantity;
+  clearError("supply-edit-error");
+  openSheet("supply-edit-sheet");
+  document.getElementById("supply-edit-name").focus();
+}
+
 function openDelete(supply) {
   confirmAction({
     title: "Borrar insumo",
@@ -244,6 +261,35 @@ document
       await reload();
     } catch (error) {
       showError("supply-create-error", error.message);
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+document
+  .getElementById("supply-edit-form")
+  .addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!editingSupply) {
+      return;
+    }
+
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    clearError("supply-edit-error");
+    setBusy(button, true);
+
+    try {
+      await updateSupply(editingSupply.id, {
+        name: document.getElementById("supply-edit-name").value,
+        quantity: document.getElementById("supply-edit-quantity").value,
+      });
+      closeDialog("supply-edit-sheet");
+      editingSupply = null;
+      await reload();
+      toast("Se guardaron los cambios.");
+    } catch (error) {
+      showError("supply-edit-error", error.message);
     } finally {
       setBusy(button, false);
     }

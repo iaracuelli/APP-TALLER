@@ -356,6 +356,30 @@
     </form>
   </dialog>
 
+  <dialog id="supply-edit-sheet" class="sheet" aria-labelledby="supply-edit-heading">
+    <form id="supply-edit-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="supply-edit-heading">Editar insumo</h2>
+      <p class="hint">La cantidad se escribe como la decís: «2 metros», «un poco», «3 botones».</p>
+
+      <div class="field">
+        <label for="supply-edit-name">Nombre</label>
+        <input id="supply-edit-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="supply-edit-quantity">Cantidad</label>
+        <input id="supply-edit-quantity" name="quantity" type="text" maxlength="40" required autocomplete="off">
+      </div>
+
+      <p id="supply-edit-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Guardar cambios</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="supply-create-sheet" class="sheet" aria-labelledby="supply-create-heading">
     <form id="supply-create-form" class="sheet-body" novalidate>
       <div class="sheet-handle" aria-hidden="true"></div>
@@ -376,6 +400,30 @@
       <div class="sheet-actions">
         <button type="button" class="secondary" data-close>Cancelar</button>
         <button type="submit">Agregar insumo</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="note-edit-sheet" class="sheet" aria-labelledby="note-edit-heading">
+    <form id="note-edit-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="note-edit-heading">Editar nota</h2>
+
+      <div class="field">
+        <label for="note-edit-title">Título</label>
+        <input id="note-edit-title" name="title" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="note-edit-text">Texto (opcional)</label>
+        <textarea id="note-edit-text" name="text" rows="4" maxlength="2000"></textarea>
+      </div>
+
+      <p class="hint">Editar no cambia las fotos de la nota.</p>
+      <p id="note-edit-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Guardar cambios</button>
       </div>
     </form>
   </dialog>

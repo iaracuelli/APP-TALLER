@@ -333,6 +333,17 @@ export function createSupply({ name, quantity }) {
   return request("/api/supplies", { method: "POST", body: { name, quantity } });
 }
 
+export function updateSupply(id, { name, quantity } = {}) {
+  const body = {};
+  if (name !== undefined) {
+    body.name = name;
+  }
+  if (quantity !== undefined) {
+    body.quantity = quantity;
+  }
+  return request(`/api/supplies/${id}`, { method: "PATCH", body });
+}
+
 export function setSupplyBought(id, bought) {
   return request(`/api/supplies/${id}`, { method: "PATCH", body: { bought } });
 }
@@ -357,6 +368,17 @@ export function listNotes() {
 
 export function openNote(id) {
   return request(`/api/notes/${id}`);
+}
+
+export function updateNote(id, { title, text } = {}) {
+  const body = {};
+  if (title !== undefined) {
+    body.title = title;
+  }
+  if (text !== undefined) {
+    body.text = text;
+  }
+  return request(`/api/notes/${id}`, { method: "PATCH", body });
 }
 
 export async function createNote({ title, text = "", files = [] }) {

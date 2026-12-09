@@ -8,6 +8,7 @@ import {
   listNotes,
   openNote,
   previewNoteDeletion,
+  updateNote,
 } from "../api.js";
 import { openPhotoViewer } from "../photo-viewer.js";
 import {
@@ -216,6 +217,12 @@ function renderNote() {
           : null,
       el("div", { className: "note-actions" }, [
         el("button", {
+          className: "secondary",
+          attrs: { type: "button" },
+          text: "Editar",
+          onClick: openEditNote,
+        }),
+        el("button", {
           className: "danger",
           attrs: { type: "button" },
           text: "Eliminar nota",
@@ -264,6 +271,20 @@ function openCreate() {
 
   openSheet("note-create-sheet");
   document.getElementById("note-create-title").focus();
+}
+
+function openEditNote() {
+  if (!current) {
+    return;
+  }
+
+  const form = document.getElementById("note-edit-form");
+  form.reset();
+  document.getElementById("note-edit-title").value = current.title;
+  document.getElementById("note-edit-text").value = current.text;
+  clearError("note-edit-error");
+  openSheet("note-edit-sheet");
+  document.getElementById("note-edit-title").focus();
 }
 
 function openPhotoRemove(note, photo) {
@@ -369,6 +390,39 @@ document
       window.location.hash = `#/notas/${result.note.id}`;
     } catch (error) {
       showError("note-create-error", error.message);
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+document
+  .getElementById("note-edit-form")
+  .addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!current) {
+      return;
+    }
+
+    const noteId = current.id;
+    const token = activeToken;
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    clearError("note-edit-error");
+    setBusy(button, true);
+
+    try {
+      const { note } = await updateNote(noteId, {
+        title: document.getElementById("note-edit-title").value,
+        text: document.getElementById("note-edit-text").value,
+      });
+      closeDialog("note-edit-sheet");
+      if (isRouteActive(token) && current?.id === noteId) {
+        current = note;
+        renderNote();
+      }
+      toast("Se guardaron los cambios.");
+    } catch (error) {
+      showError("note-edit-error", error.message);
     } finally {
       setBusy(button, false);
     }

@@ -1,4 +1,4 @@
-"""Tests de la API de notas: alta, lista, detalle y borrado (RF-16 a RF-24, RF-33, RF-42, RF-44)."""
+"""Tests de la API de notas: alta, lista, detalle, edición y borrado (RF-16 a RF-24, RF-33, RF-42, RF-44, RF-52 a RF-60)."""
 
 from datetime import datetime
 from io import BytesIO
@@ -48,6 +48,10 @@ def detail(client, note_id):
     response = client.get(f"/api/notes/{note_id}")
     assert response.status_code == 200, response.get_json()
     return response.get_json()["note"]
+
+
+def edit_note(client, note_id, **fields):
+    return client.patch(f"/api/notes/{note_id}", json=fields)
 
 
 def uploads_of(app):
@@ -394,18 +398,236 @@ def test_adding_or_removing_photos_does_not_move_the_note(client):
     assert [row["id"] for row in listed(client)] == [second["id"], first["id"]]
 
 
-# --- Sin edición, sin autor ni historial -------------------------------------
+# --- Edición -----------------------------------------------------------------
 
 
-def test_there_is_no_route_to_edit_a_note_or_replace_its_photos(client):
+def test_edit_note_changes_title_and_text(client):
+    note = create_note_ok(client, "Título viejo", "Texto viejo")["note"]
+
+    response = edit_note(
+        client,
+        note["id"],
+        title="Título nuevo",
+        text="Texto nuevo\ncon salto.",
+    )
+
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()
+    assert set(body) == {"note"}
+    updated = body["note"]
+    assert updated["id"] == note["id"]
+    assert updated["title"] == "Título nuevo"
+    assert updated["text"] == "Texto nuevo\ncon salto."
+    assert listed(client)[0]["title"] == "Título nuevo"
+    assert detail(client, note["id"])["text"] == "Texto nuevo\ncon salto."
+
+
+@pytest.mark.parametrize("raw_title", ["", "   "])
+def test_edit_with_empty_title_is_rejected_and_keeps_title_and_text(
+    client, raw_title
+):
+    note = create_note_ok(client, "Lista de compras", "Texto original")["note"]
+
+    response = edit_note(
+        client, note["id"], title=raw_title, text="Otro texto"
+    )
+
+    assert response.status_code == 400, response.get_json()
+    error = response.get_json()["error"]
+    assert error["code"] == "NOTE_TITLE_REQUIRED"
+    assert error["message"] == "el título es obligatorio"
+    opened = detail(client, note["id"])
+    assert opened["title"] == "Lista de compras"
+    assert opened["text"] == "Texto original"
+
+
+def test_edit_can_leave_the_text_empty(client):
+    note = create_note_ok(client, "Con texto", "Algo escrito")["note"]
+
+    response = edit_note(
+        client, note["id"], title="Sin texto", text="   "
+    )
+
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["note"]["text"] == ""
+    assert detail(client, note["id"])["text"] == ""
+
+
+def test_edit_title_of_80_is_accepted_and_81_is_rejected(client):
+    note = create_note_ok(client, "Original", "Texto")["note"]
+
+    accepted = edit_note(
+        client, note["id"], title="a" * 80, text="Texto"
+    )
+    assert accepted.status_code == 200, accepted.get_json()
+    assert accepted.get_json()["note"]["title"] == "a" * 80
+
+    before = detail(client, note["id"])
+    rejected = edit_note(
+        client, note["id"], title="b" * 81, text="Cambio"
+    )
+
+    assert rejected.status_code == 400, rejected.get_json()
+    error = rejected.get_json()["error"]
+    assert error["code"] == "NOTE_TITLE_TOO_LONG"
+    assert error["message"] == "el máximo es 80 caracteres"
+    assert detail(client, note["id"]) == before
+
+
+def test_edit_text_of_2000_is_accepted_and_2001_is_rejected(client):
+    text = ("a" * 9 + "\n") * 199 + "a" * 10
+    assert len(text) == 2000
+    note = create_note_ok(client, "Nota larga", "Corto")["note"]
+
+    accepted = edit_note(client, note["id"], title="Nota larga", text=text)
+    assert accepted.status_code == 200, accepted.get_json()
+    assert accepted.get_json()["note"]["text"] == text
+
+    before = detail(client, note["id"])
+    too_long = text + "a"
+    assert len(too_long) == 2001
+    rejected = edit_note(
+        client, note["id"], title="Otra", text=too_long
+    )
+
+    assert rejected.status_code == 400, rejected.get_json()
+    error = rejected.get_json()["error"]
+    assert error["code"] == "NOTE_TEXT_TOO_LONG"
+    assert error["message"] == "el máximo es 2000 caracteres"
+    assert detail(client, note["id"]) == before
+
+
+def test_edit_normalizes_crlf_to_lf_and_counts_each_break_once(client):
+    note = create_note_ok(client, "Medida", "Original")["note"]
+
+    response = edit_note(
+        client, note["id"], title="Medida", text="85 cm\r\nRevisar\rFin"
+    )
+
+    assert response.status_code == 200, response.get_json()
+    stored = response.get_json()["note"]["text"]
+    assert stored == "85 cm\nRevisar\nFin"
+    assert "\r" not in stored
+
+
+def test_edit_text_at_the_limit_with_crlf_is_accepted_and_2001_rejected(
+    client,
+):
+    text = ("a" * 9 + "\n") * 199 + "a" * 10
+    assert len(text) == 2000
+    raw_text = text.replace("\n", "\r\n")
+    assert len(raw_text) > 2000
+    note = create_note_ok(client, "Nota larga", "Corto")["note"]
+
+    accepted = edit_note(
+        client, note["id"], title="Nota larga", text=raw_text
+    )
+
+    assert accepted.status_code == 200, accepted.get_json()
+    stored = accepted.get_json()["note"]["text"]
+    assert stored == text
+    assert "\r" not in stored
+
+    too_long = (text + "a").replace("\n", "\r\n")
+    rejected = edit_note(
+        client, note["id"], title="Nota larga", text=too_long
+    )
+
+    assert rejected.status_code == 400, rejected.get_json()
+    error = rejected.get_json()["error"]
+    assert error["code"] == "NOTE_TEXT_TOO_LONG"
+    assert error["message"] == "el máximo es 2000 caracteres"
+
+
+def test_edit_keeps_photos_thumbnail_created_at_and_list_position(client):
+    first = create_note_ok(client, "Primera")["note"]
+    middle = create_note_ok(
+        client, "Segunda", "Texto", note_files(2)
+    )["note"]
+    third = create_note_ok(client, "Tercera")["note"]
+    assert [row["id"] for row in listed(client)] == [
+        third["id"],
+        middle["id"],
+        first["id"],
+    ]
+
+    detail_before = detail(client, middle["id"])
+    rows_before = {row["id"]: row for row in listed(client)}
+
+    response = edit_note(
+        client,
+        middle["id"],
+        title="Segunda editada",
+        text="Texto nuevo\ncon salto.",
+    )
+
+    assert response.status_code == 200, response.get_json()
+    detail_after = detail(client, middle["id"])
+    assert detail_after["photos"] == detail_before["photos"]
+    assert detail_after["created_at"] == detail_before["created_at"]
+    assert detail_after["title"] == "Segunda editada"
+
+    rows_after = {row["id"]: row for row in listed(client)}
+    assert [row["id"] for row in listed(client)] == [
+        third["id"],
+        middle["id"],
+        first["id"],
+    ]
+    before = rows_before[middle["id"]]
+    after = rows_after[middle["id"]]
+    assert after["title"] == "Segunda editada"
+    assert after["photo_count"] == before["photo_count"] == 2
+    assert after["photo"] == before["photo"]
+    assert after["created_at"] == before["created_at"]
+
+
+def test_edit_does_not_add_remove_or_replace_photos(client, app):
+    note = create_note_ok(client, "Con fotos", files=note_files(2))["note"]
+    photos_before = detail(client, note["id"])["photos"]
+    files_before = uploads_of(app)
+
+    response = edit_note(
+        client,
+        note["id"],
+        title="Con fotos editada",
+        text="Nuevo texto",
+        photos=[],
+        file="no-es-un-archivo",
+    )
+
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["note"]["photos"] == photos_before
+    assert detail(client, note["id"])["photos"] == photos_before
+    assert uploads_of(app) == files_before
+
+
+def test_edit_does_not_ask_for_confirmation_or_return_author(client):
+    note = create_note_ok(client, "Original", "Texto")["note"]
+
+    response = edit_note(
+        client, note["id"], title="Nuevo", text="Otro texto"
+    )
+
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()
+    assert set(body) == {"note"}
+    assert set(body["note"]) == {"id", "title", "text", "created_at", "photos"}
+
+
+def test_edit_of_a_missing_note_returns_404(client):
+    response = edit_note(client, 999, title="Otra", text="Otro")
+
+    assert response.status_code == 404, response.get_json()
+    error = response.get_json()["error"]
+    assert error["code"] == "NOTE_NOT_FOUND"
+    assert error["message"] == "no existe la nota"
+
+
+# --- Sin reemplazo de foto ni autor ------------------------------------------
+
+
+def test_there_is_no_route_to_replace_photos(client):
     note = create_note_ok(client, "Nota")["note"]
-
-    for method in ("put", "patch"):
-        response = getattr(client, method)(
-            f"/api/notes/{note['id']}", json={"title": "Otra", "text": "Otro"}
-        )
-        assert response.status_code == 404, response.get_json()
-        assert response.get_json()["error"]["code"] == "NOT_FOUND"
 
     replaced = client.put(
         f"/api/notes/{note['id']}/photos/1",

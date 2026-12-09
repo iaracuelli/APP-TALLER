@@ -1,6 +1,6 @@
 # Spec 004 · Insumos y notas
 
-> Estado: APROBADA. Describe el qué y el porqué; no nombra tecnología (eso va en `plan.md`).
+> Estado: APROBADA. Describe el qué y el porqué; no nombra tecnología (eso va en `plan.md`), así que los finales de línea se describen como los envía el navegador, sin nombrar formatos.
 
 ## Contexto y objetivo
 
@@ -8,10 +8,12 @@ Con las fichas de la spec 001, el stock de la spec 002 y la búsqueda de la spec
 
 Esta spec agrega dos listas únicas del taller, sin relación con marcas ni prendas:
 
-- **Insumos:** cada insumo tiene un nombre y una cantidad anotada a mano —«2 metros», «un poco», «3 botones»— y una tilde de «comprado» para saber qué falta. Se agrega, se borra de a uno y se pueden limpiar todos los comprados de una vez.
-- **Notas:** cada nota tiene un título obligatorio, un texto opcional y hasta cinco fotos opcionales; puede ser solo un título. Se ven completas, con sus fotos en el mismo visor que ya usan las prendas, y se borran con confirmación informando cuántas fotos se pierden. Las fotos son de la nota y no de una prenda ni de una variante: no ocupan el cupo de cinco de ninguna prenda y no se pierden al archivar o eliminar prendas, variantes, marcas o carpetas.
+- **Insumos:** cada insumo tiene un nombre y una cantidad anotada a mano —«2 metros», «un poco», «3 botones»— y una tilde de «comprado» para saber qué falta. Se agrega, se edita para corregir su nombre o su cantidad, se borra de a uno y se pueden limpiar todos los comprados de una vez.
+- **Notas:** cada nota tiene un título obligatorio, un texto opcional y hasta cinco fotos opcionales; puede ser solo un título. Se ven completas, con sus fotos en el mismo visor que ya usan las prendas; el título y el texto se pueden editar después —sin tocar las fotos—, y se borran con confirmación informando cuántas fotos se pierden. Las fotos son de la nota y no de una prenda ni de una variante: no ocupan el cupo de cinco de ninguna prenda y no se pierden al archivar o eliminar prendas, variantes, marcas o carpetas.
 
 En el taller un insumo no se cuenta siempre en unidades: «2 metros», «un poco» y «3 botones» conviven en la misma lista. Por eso la cantidad es **texto libre** y no un número: obligar a un número obligaría a inventar una unidad y a convertir a mano lo que la usuaria ya sabe decir.
+
+Corregir es parte de anotar: un insumo con el nombre mal escrito o con una cantidad que cambió, o una nota a la que le falta un dato en el texto, se arreglan en el momento. La edición reutiliza las mismas validaciones del alta y no pasa por borrar y volver a crear —en una nota, eso significaría perder sus fotos y su lugar en la lista—.
 
 Las dos secciones se suman a la barra inferior, que pasa a tener cuatro: Inicio, Marcas, Insumos y Notas.
 
@@ -27,9 +29,11 @@ Las dos secciones se suman a la barra inferior, que pasa a tener cuatro: Inicio,
 - Como usuaria, quiero tildar lo que ya compré y poder destildarlo si me equivoqué, para ver de un vistazo qué falta.
 - Como usuaria, quiero limpiar de una vez los insumos comprados, para que la lista no crezca sin control.
 - Como usuaria, quiero que borrar un insumo o limpiar los comprados me avise antes, para no borrar por error.
+- Como usuaria, quiero corregir el nombre o la cantidad de un insumo sin borrarlo y volver a escribirlo, para arreglar un error sin que se mueva de su lugar.
 - Como usuaria, quiero guardar una nota con un título, un texto y fotos, para consultar después una medida, un proveedor o una idea, aunque tenga el celular lleno de fotos sueltas.
 - Como usuaria, quiero ver la nota completa y abrir una de sus fotos a pantalla completa, para revisar el detalle.
 - Como usuaria, quiero que borrar una nota me diga cuántas fotos se pierden, para decidir con la información a la vista.
+- Como usuaria, quiero corregir el título o el texto de una nota sin perder sus fotos, para completar o arreglar lo que ya anoté.
 - Como usuaria, quiero encontrar Insumos y Notas en la barra inferior, al mismo nivel que Marcas, para llegar en un toque.
 
 ## Requisitos funcionales (EARS)
@@ -60,10 +64,10 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - RF-17 (evento): CUANDO el usuario abra Notas, EL SISTEMA mostrará la lista de notas en el orden de RF-44, cada una con su título y, si tiene fotos, la miniatura de la primera foto en el orden de RF-27 —la misma foto comprimida mostrada chica, como en la lista de prendas de la spec 001—; una nota sin fotos se verá solo con su título.
 - RF-18 (evento): CUANDO el usuario abra el alta de una nota, EL SISTEMA le pedirá un título y permitirá completar un texto y elegir hasta cinco fotos; al confirmar, sumará la nota a la lista con su título, su texto y sus fotos. El título es obligatorio y el texto y las fotos son opcionales.
 - RF-19 (error): SI el usuario intenta agregar una nota con un título vacío o con solo espacios, ENTONCES EL SISTEMA rechazará la operación e informará que el título es obligatorio.
-- RF-20 (ubicuo): EL SISTEMA recortará los espacios al inicio y al final del título y del texto antes de guardarlos y antes de contar su longitud, aceptará títulos de hasta 80 caracteres y textos de hasta 2000 caracteres —cada salto de línea cuenta como un carácter del texto—, y los guardará y mostrará tal cual se escribieron.
+- RF-20 (ubicuo): EL SISTEMA normalizará los finales de línea que envía el navegador a un salto simple antes de recortar, contar y guardar el texto; recortará los espacios al inicio y al final del título y del texto antes de guardarlos y antes de contar su longitud; aceptará títulos de hasta 80 caracteres y textos de hasta 2000 caracteres, contando cada salto de línea como un carácter del texto, de modo que un final de línea doble cuente uno solo; y guardará y mostrará el título tal cual se escribió y el texto con un salto simple por línea.
 - RF-21 (error): SI el título de una nota supera los 80 caracteres, ENTONCES EL SISTEMA rechazará la operación e informará que el máximo es 80 caracteres.
 - RF-22 (error): SI el texto de una nota supera los 2000 caracteres, ENTONCES EL SISTEMA rechazará la operación e informará que el máximo es 2000 caracteres.
-- RF-23 (evento): CUANDO el usuario abra una nota, EL SISTEMA mostrará su título, su texto completo con los saltos de línea tal como se escribieron y, si tiene al menos una foto, su tira de fotos; la acción de agregar una foto estará disponible siempre que la nota tenga menos de cinco fotos, haya o no tira de fotos, así que una nota sin fotos se verá sin tira de fotos y sin placeholder, pero con la acción de agregar una foto. Una nota sin texto se verá sin la sección de texto; con cinco fotos no se ofrecerá agregar.
+- RF-23 (evento): CUANDO el usuario abra una nota, EL SISTEMA mostrará su título, su texto completo con un salto simple por línea y, si tiene al menos una foto, su tira de fotos; la acción de agregar una foto estará disponible siempre que la nota tenga menos de cinco fotos, haya o no tira de fotos, así que una nota sin fotos se verá sin tira de fotos y sin placeholder, pero con la acción de agregar una foto. Una nota sin texto se verá sin la sección de texto; con cinco fotos no se ofrecerá agregar.
 - RF-24 (evento): CUANDO el usuario pida borrar una nota, EL SISTEMA pedirá confirmación e informará cuántas fotos se eliminan cuando la nota tenga al menos una, y solo la eliminará junto con su texto y sus fotos cuando el usuario confirme, volviendo a la lista de notas.
 - RF-25 (estado): MIENTRAS no haya ninguna nota, EL SISTEMA mostrará en Notas el texto «Todavía no hay notas» junto a la acción de agregar, con el mismo patrón de los estados vacíos de `docs/design.md`.
 - RF-26 (evento): CUANDO el usuario pida quitar una foto individual de una nota, EL SISTEMA pedirá confirmación y, al confirmar, la eliminará y liberará un lugar del cupo de cinco (RF-27), conservando el título, el texto y las demás fotos en su orden (RF-27); si era la última foto, la nota quedará sin tira de fotos y conservará la acción de agregar una foto (RF-23).
@@ -76,7 +80,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - RF-30 (evento): CUANDO el usuario agregue una foto a una nota desde un celular, EL SISTEMA le permitirá tomarla en ese momento con la cámara o elegirla de la galería.
 - RF-31 (error): SI el archivo elegido para una nota no es una imagen, ENTONCES EL SISTEMA lo rechazará, informará el motivo y no lo agregará a la nota; si ocurre al crear la nota, el título y el texto ya escritos se conservarán y la nota se creará con las demás fotos.
 - RF-32 (error): SI la subida de una foto de una nota falla o se corta antes de terminar, ENTONCES EL SISTEMA no guardará una foto parcial ni una foto incompleta, informará el motivo del fallo y permitirá reintentar; si ocurre al crear la nota, la nota se creará con las fotos que sí se subieron —o sin la foto fallida—, el título y el texto ya escritos no se perderán, la foto fallida no quedará en la nota y el reintento se hará desde la nota ya creada, con la misma acción de agregar una foto (RF-23).
-- RF-33 (ubicuo): EL SISTEMA no ofrecerá reemplazar una foto de una nota ni editar su título o su texto después de creada: para cambiar una foto se quita y se agrega otra, con el mismo cupo de cinco (RF-26, RF-29), y las fotos de una nota se agregan y se quitan una por una. Agregar una foto se ofrece siempre que la nota tenga menos de cinco, aunque no tenga ninguna todavía (RF-23, RF-27).
+- RF-33 (ubicuo): EL SISTEMA no ofrecerá reemplazar una foto de una nota: para cambiar una foto se quita y se agrega otra, con el mismo cupo de cinco (RF-26, RF-29), y las fotos de una nota se agregan y se quitan una por una. Agregar una foto se ofrece siempre que la nota tenga menos de cinco, aunque no tenga ninguna todavía (RF-23, RF-27). El título y el texto, en cambio, sí se editan sin tocar las fotos (RF-52, RF-58).
 
 ### Visor de fotos
 
@@ -97,6 +101,25 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 
 - RF-43 (ubicuo): EL SISTEMA ordenará los insumos con los pendientes primero y los comprados después y, dentro de cada grupo, en el orden en que se agregaron, del más antiguo al más nuevo, para que tildar un insumo no cambie el orden del resto.
 - RF-44 (ubicuo): EL SISTEMA ordenará las notas con la más reciente primero, entendiendo por «reciente» la fecha de alta de la nota y no su última modificación: agregar o quitar fotos después no cambia el lugar de la nota en la lista.
+
+### Edición
+
+- RF-45 (evento): CUANDO el usuario pida editar un insumo, EL SISTEMA le ofrecerá una edición con su nombre y su cantidad ya escritos y, al confirmar, guardará los valores nuevos sin pedir confirmación y sin borrar el insumo, para no tener que borrarlo y volver a crearlo.
+- RF-46 (error): SI el usuario intenta guardar un insumo editado con un nombre vacío o con solo espacios, ENTONCES EL SISTEMA rechazará la operación, informará que el nombre es obligatorio y conservará el nombre y la cantidad que el insumo tenía.
+- RF-47 (error): SI el usuario intenta guardar un insumo editado con una cantidad vacía o con solo espacios, ENTONCES EL SISTEMA rechazará la operación, informará que la cantidad es obligatoria y conservará el nombre y la cantidad que el insumo tenía.
+- RF-48 (ubicuo): EL SISTEMA aplicará a la edición de un insumo las mismas reglas que al crearlo: recortará los espacios al inicio y al final del nombre y de la cantidad antes de guardarlos y antes de contar su longitud, y guardará y mostrará la cantidad tal como se escribió, sin interpretarla como un número ni convertir unidades (RF-1, RF-6).
+- RF-49 (error): SI el nombre de un insumo editado supera los 80 caracteres, ENTONCES EL SISTEMA rechazará la operación, informará que el máximo es 80 caracteres y no guardará ningún cambio del insumo.
+- RF-50 (error): SI la cantidad de un insumo editado supera los 40 caracteres, ENTONCES EL SISTEMA rechazará la operación, informará que el máximo es 40 caracteres y no guardará ningún cambio del insumo.
+- RF-51 (evento): CUANDO el usuario edite un insumo, EL SISTEMA conservará su tilde de «comprado» y su lugar en el orden de RF-43: un insumo comprado seguirá comprado y en el grupo de comprados, uno pendiente seguirá pendiente y en el grupo de pendientes, y ninguno cambiará de lugar por editarse.
+- RF-52 (evento): CUANDO el usuario pida editar una nota, EL SISTEMA le ofrecerá una edición con su título y su texto ya escritos y, al confirmar, guardará los valores nuevos sin pedir confirmación, sin cambiar la fecha de alta de la nota (RF-44) y sin tocar sus fotos.
+- RF-53 (error): SI el usuario intenta guardar una nota editada con un título vacío o con solo espacios, ENTONCES EL SISTEMA rechazará la operación, informará que el título es obligatorio y conservará el título y el texto que la nota tenía.
+- RF-54 (ubicuo): EL SISTEMA aplicará a la edición de una nota las mismas reglas que al crearla: normalizará los finales de línea que envía el navegador a un salto simple antes de recortar, contar y guardar; recortará los espacios al inicio y al final del título y del texto antes de guardarlos y antes de contar su longitud; exigirá el título; aceptará dejar el texto vacío; contará cada salto de línea como un carácter del texto, de modo que un final de línea doble cuente uno solo; y guardará y mostrará el título tal como se escribió y el texto con un salto simple por línea, con esas mismas reglas del alta (RF-18, RF-20).
+- RF-55 (error): SI el título de una nota editada supera los 80 caracteres, ENTONCES EL SISTEMA rechazará la operación, informará que el máximo es 80 caracteres y conservará el título y el texto que la nota tenía.
+- RF-56 (error): SI el texto de una nota editada supera los 2000 caracteres, ENTONCES EL SISTEMA rechazará la operación, informará que el máximo es 2000 caracteres y conservará el título y el texto que la nota tenía.
+- RF-57 (evento): CUANDO el usuario edite una nota, EL SISTEMA la conservará en el mismo lugar de la lista (RF-44) y con las mismas fotos, en su orden de alta (RF-27) y con la misma miniatura (RF-17): la edición solo cambia el título y el texto.
+- RF-58 (ubicuo): EL SISTEMA no permitirá editar, agregar, quitar ni reemplazar fotos desde la edición de una nota: las fotos se siguen agregando y quitando una por una con las acciones de la nota (RF-23, RF-26, RF-33), y el cupo de cinco (RF-27) no cambia por editar el título o el texto.
+- RF-59 (ubicuo): EL SISTEMA no pedirá confirmación para guardar la edición de un insumo ni de una nota, porque editar no borra nada, y no registrará ni mostrará autor, fecha de modificación ni historial de la edición (RF-42).
+- RF-60 (ubicuo): EL SISTEMA ofrecerá «Editar» en el menú de acciones de cada insumo y en el detalle de cada nota, como una acción de al menos 44 píxeles de área táctil, y cerrar la edición sin confirmar no guardará ningún cambio en el insumo, en la nota ni en sus fotos.
 
 ## Requisitos no funcionales
 
@@ -124,6 +147,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - Nota con una foto en el medio de otras dos: al quitarla, las otras dos se conservan en el mismo orden.
 - Título de nota vacío o con solo espacios: se rechaza; título de 80 caracteres se acepta y de 81 se rechaza.
 - Texto de nota de 2000 caracteres con saltos de línea, contando cada salto como un carácter (se acepta), y de 2001 (se rechaza).
+- Texto de nota que llega con los finales de línea que envía el navegador: se normaliza a un salto simple por línea antes de recortar, contar y guardar, cada salto cuenta un solo carácter, uno de exactamente 2000 caracteres contados así se acepta y uno de 2001 se rechaza.
 - Nota con cinco fotos: no se ofrece agregar una más; el intento de sexta foto se rechaza.
 - Nota con dos fotos: se quita una, queda una y se puede volver a agregar hasta cinco.
 - Nota a la que se le quita la única foto: queda con su título y su texto, sin tira de fotos y con la acción de agregar una foto.
@@ -136,6 +160,21 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - Barra inferior con el visor de una foto abierto o con una hoja de alta o un diálogo de confirmación en pantalla: la barra no se muestra.
 - Nota con cinco fotos abierta en el visor: anterior y siguiente recorren las cinco sin cerrarlo.
 - Actualizar la app con insumos pendientes y comprados y con notas con y sin fotos: todo sigue igual.
+- Nombre o cantidad de un insumo editado vacíos o con solo espacios: se rechazan con el mismo mensaje del alta y el insumo queda con el nombre y la cantidad que tenía.
+- Nombre de insumo editado de exactamente 80 caracteres, contados después de recortar los espacios de los extremos (se acepta), y de 81 (se rechaza); cantidad editada de 40 (se acepta) y de 41 (se rechaza).
+- Insumo editado con espacios al inicio o al final: se guarda recortado, y una cantidad como «2 metros» o «un poco» se sigue guardando y mostrando tal cual, sin pasarla a número.
+- Insumo comprado editado: sigue comprado, en el grupo de comprados y en el mismo lugar; insumo pendiente editado: sigue pendiente y en el mismo lugar, aunque cambie el nombre o la cantidad.
+- Editar un insumo y dejarle el nombre de otro insumo, y editar una nota y dejarle el título de otra: se aceptan, sin aviso de nombre o título repetido (RF-9).
+- Título de nota editado vacío o con solo espacios: se rechaza y la nota conserva el título y el texto que tenía.
+- Título de nota editado de 80 caracteres (se acepta) y de 81 (se rechaza); texto editado de 2000 caracteres con saltos de línea, contando cada salto como un carácter (se acepta), y de 2001 (se rechaza).
+- Texto de nota editado que llega con los finales de línea que envía el navegador: se guarda con un salto simple por línea y cuenta un carácter por salto, con las mismas reglas del alta; uno de 2000 caracteres contados así se acepta y uno de 2001 se rechaza.
+- Texto de nota editado con solo espacios o solo saltos de línea: al recortarlo queda vacío y la nota se guarda sin texto, sin error.
+- Nota editada a la que se le borra todo el texto: queda con su título y sus fotos, sin sección de texto.
+- Nota con dos fotos editada: las fotos, su orden de alta y la miniatura de la lista no cambian, y la lista muestra el título nuevo.
+- Editar y no reordenar: con tres insumos, editar el primero lo deja primero y en su grupo; con tres notas, editar la del medio la deja en el mismo lugar de la lista.
+- Guardar una edición de un insumo o de una nota: no pide confirmación y no deja autor ni historial.
+- «Editar» en el menú de acciones de cada insumo y en el detalle de cada nota: abre la edición con los valores ya escritos y, a 390 píxeles, la acción mide al menos 44 píxeles de área táctil.
+- Cerrar la edición de un insumo o de una nota sin confirmar, con o sin cambios escritos: no se guarda nada y el insumo o la nota quedan con sus valores, sus fotos y su lugar en la lista.
 
 ## Relación con las specs 001 a 003
 
@@ -146,17 +185,17 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - **Completa el fuera de alcance de la spec 001:** la 001 dejó pendiente la «Lista de insumos y notas con fotos»; acá se definen como dos listas globales del taller, sin cambiar el modelo de marcas, carpetas, prendas, variantes, talles ni conjuntos. Cada lista es una sola para el taller, no una por persona; la sincronización entre los dos celulares es la spec 005.
 - **Respeta RF-59 de la spec 001:** no hay autor ni historial tampoco en los insumos y las notas (RF-42).
 - **Respeta RF-36 de la spec 001 y la guía de diseño:** las listas vacías muestran «Todavía no hay insumos» o «Todavía no hay notas» y la acción de agregar (RF-15, RF-25), y la barra inferior pasa a cuatro secciones como anticipa `docs/design.md` (RF-38).
+- **`docs/design.md` ya acompaña la edición de esta spec.** La guía se actualizó antes de implementar T5 con «Editar» en el menú de acciones de cada insumo y en el detalle de cada nota, sus hojas de edición con los valores precargados y los mismos errores del alta, y conserva que no hay reemplazo de foto ni autor, fecha de modificación o historial (RF-45 a RF-60).
 
 ## Fuera de alcance
 
-- Editar el título o el texto de una nota después de crearla; para corregirlos hay que borrarla y volver a crearla. (Sus fotos sí se agregan y se quitan, RF-26, RF-29, RF-33.)
-- Editar un insumo después de crearlo, incluido cambiarle la cantidad: se borra y se vuelve a agregar.
 - Asociar insumos o notas a una marca, a una carpeta o a una prenda.
 - Buscar, filtrar u ordenar a mano insumos o notas; solo se usa el orden de RF-43 y RF-44.
 - Archivar insumos o notas: los insumos están pendientes o comprados, y lo que no se usa se elimina; no hay papelera.
 - Historial de cambios, autor, fecha de compra, recordatorios o alertas de reposición.
 - Cantidades numéricas de insumos, unidades fijas, conversión entre unidades, costos, precios, proveedores o stock de insumos.
-- Reemplazar una foto de una nota en su lugar.
+- Reemplazar una foto de una nota en su lugar; editar el título o el texto no toca las fotos, que se siguen agregando y quitando una por una (RF-58).
+- Editar una foto de una nota —recortarla o girarla—: la edición de la nota no toca las fotos (RF-58).
 - Compartir o exportar insumos y notas (por ejemplo, a PDF o a otra app).
 - Stock de prendas, búsqueda de prendas, instalación como app y uso compartido entre dos celulares (specs 001 a 003 y 005).
 
@@ -178,7 +217,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - [x] Una subida cortada no deja foto parcial y se puede reintentar; un archivo que no es una imagen se rechaza con el motivo; si pasa al crear la nota, el título y el texto se conservan y la nota se crea con las fotos válidas.
 - [ ] En el celular se puede tomar una foto con la cámara o elegirla de la galería, al crear una nota y al agregar una foto a una nota abierta.
 - [x] Quitar una foto de una nota pide confirmación, la elimina, conserva el resto en su orden y libera un lugar del cupo de cinco.
-- [x] No hay acción para reemplazar una foto ni para editar el título o el texto de una nota creada.
+- [x] No hay acción para reemplazar una foto de una nota; sus fotos se agregan y se quitan una por una.
 - [x] Borrar una nota pide confirmación, informa cuántas fotos se eliminan y, al confirmar, no queda nada de la nota.
 - [ ] Tocar una foto de una nota abre el visor a pantalla completa con la versión guardada de hasta 1600 píxeles; «Cerrar» vuelve a la nota, anterior y siguiente cambian de foto sin cerrarlo y el zoom de dos dedos funciona.
 - [x] La lista de notas vacía muestra «Todavía no hay notas» y la acción de agregar.
@@ -192,6 +231,13 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - [x] Todos los textos de la interfaz están en español.
 - [x] Actualizar la app con insumos y notas cargados conserva todo, incluidas las fotos.
 - [x] Las fotos de las notas se guardan solo comprimidas, la miniatura de la lista es esa misma foto mostrada chica y el visor usa esa misma versión, sin copias nuevas; el guardado se comprueba con test y el visor a mano.
+- [x] Se puede editar el nombre y la cantidad de un insumo, y la cantidad se sigue guardando tal como se escribió («2 metros»), recortada y como texto libre.
+- [x] Editar un insumo con el nombre o la cantidad vacíos, o con un nombre de 81 o una cantidad de 41 caracteres, se rechaza con el mismo mensaje del alta y el insumo queda como estaba.
+- [x] Editar un insumo no cambia su tilde de «comprado» ni su lugar en la lista.
+- [x] Se puede editar el título y el texto de una nota sin perder sus fotos, su orden, su miniatura ni su lugar en la lista.
+- [x] Editar una nota con el título vacío o de 81 caracteres, o con un texto de 2001, se rechaza con el mismo mensaje del alta y la nota conserva sus valores anteriores.
+- [x] Editar no pide confirmación y la edición no muestra autor, fecha de modificación ni historial.
+- [x] «Editar» está en el menú de acciones de cada insumo y en el detalle de cada nota, con al menos 44 píxeles de área táctil, y cerrar la edición sin confirmar no guarda nada.
 - [x] La tabla de trazabilidad está completa: cada RF y RNF tiene su test o su prueba manual.
 - [x] No quedan dudas abiertas.
 
@@ -209,7 +255,7 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 | RF-6 | Test: «  Elástico  » y « 2 metros » se guardan recortados; «Ñandú 100 %» y «1/2 metro» se guardan y se muestran igual. |
 | RF-7 | Test: nombre de 80 caracteres se acepta; de 81 se rechaza con «el máximo es 80 caracteres». |
 | RF-8 | Test: cantidad de 40 caracteres se acepta; de 41 se rechaza con «el máximo es 40 caracteres». |
-| RF-9 | Test: dos insumos llamados «Elástico» con cantidades distintas y dos con la misma cantidad se aceptan y se ven como dos filas; dos notas con el mismo título se aceptan. |
+| RF-9 | Test: dos insumos llamados «Elástico» con cantidades distintas y dos con la misma cantidad se aceptan y se ven como dos filas; dos notas con el mismo título se aceptan; editar un insumo hasta dejarlo con el nombre de otro insumo se acepta, y editar una nota hasta dejarla con el título de otra también. |
 | RF-10 | Test: tildar un insumo lo deja comprado, lo mueve al grupo de comprados, no pide confirmación y sigue tildado al reabrir la lista. |
 | RF-11 | Test: destildar un insumo comprado lo devuelve a pendientes con el mismo nombre y la misma cantidad. |
 | RF-12 | Test: borrar un insumo pendiente y uno comprado pide confirmación, no borra hasta confirmar y deja los demás intactos. |
@@ -220,7 +266,7 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 | RF-17 | Test: la lista muestra los títulos y la miniatura de la primera foto en el orden de alta de cada nota con fotos, que es la misma foto comprimida mostrada chica; una nota sin fotos se ve solo con su título. Manual: revisar a 390 px. |
 | RF-18 | Test: en el alta de una nota, una con solo título se crea; una con texto y dos fotos se crea; sin título se rechaza (RF-19). |
 | RF-19 | Test: título «» y «   » → error «el título es obligatorio» y la nota no se crea. |
-| RF-20 | Test: «  Lista de compras  » se guarda recortado; un texto con saltos de línea se guarda, cuenta cada salto como un carácter y se muestra completo. |
+| RF-20 | Test: «  Lista de compras  » se guarda recortado; un texto con saltos de línea se guarda, cuenta cada salto como un carácter y se muestra completo; un texto de 2000 caracteres que llega con los finales de línea que envía el navegador se acepta —guardado con un salto simple por línea— y el mismo texto con 2001 se rechaza. |
 | RF-21 | Test: título de 80 caracteres se acepta; de 81 se rechaza con «el máximo es 80 caracteres». |
 | RF-22 | Test: texto de 2000 caracteres se acepta; de 2001 se rechaza con «el máximo es 2000 caracteres». |
 | RF-23 | Test: abrir una nota muestra título, texto y tira de fotos; una sin texto no muestra sección de texto; una sin fotos no muestra tira ni placeholder pero sí ofrece agregar una foto; una con cinco fotos no ofrece agregar. Manual: revisar a 390 px que una nota solo con título, y otra a la que se le quitó la última foto, muestran la acción de agregar. |
@@ -233,7 +279,7 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 | RF-30 | Manual: en el celular, tomar una foto con la cámara y elegir otra de la galería, al crear una nota y al agregar una foto a una nota abierta. |
 | RF-31 | Test: subir un PDF o un .txt a una nota → error con el motivo; al crear una nota con título, texto y un archivo que no es imagen, el título y el texto se conservan y la nota se crea con las fotos válidas. |
 | RF-32 | Test: cortar la subida a mitad → no queda foto parcial y el reintento desde la nota creada funciona; al crear la nota, el título y el texto no se pierden y la nota queda con las fotos que llegaron. |
-| RF-33 | Test: quitar una foto y agregar otra ocupa el mismo cupo de cinco; no existe acción de reemplazo; a una nota sin fotos se le puede agregar una. Manual: no hay acción para editar el título ni el texto de una nota creada. |
+| RF-33 | Test: quitar una foto y agregar otra ocupa el mismo cupo de cinco; no existe acción de reemplazo; a una nota sin fotos se le puede agregar una. Manual: no hay acción para reemplazar una foto, y el título y el texto se editan sin tocar las fotos (RF-52, RF-58). |
 | RF-34 | Manual: tocar una foto de una nota y comprobar que el visor la muestra a pantalla completa con la versión guardada de hasta 1600 px, no la miniatura. |
 | RF-35 | Manual: con dos o más fotos en una nota, usar anterior y siguiente y comprobar que cambia la foto sin cerrar el visor, en el orden de alta de la nota; con una sola foto los controles no aparecen. |
 | RF-36 | Manual: tocar «Cerrar» y comprobar que se vuelve a la nota desde la que se abrió, con sus fotos como estaban. |
@@ -245,6 +291,22 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 | RF-42 | Manual: ninguna pantalla de Insumos ni de Notas muestra autor ni historial. |
 | RF-43 | Test: con pendientes y comprados, los pendientes se ven primero; el orden de alta dentro de cada grupo se mantiene al tildar y destildar. Manual: revisar a 390 px. |
 | RF-44 | Test: tres notas creadas en orden dan la última creada primero; agregar o quitar fotos a una nota no la mueve de lugar. |
+| RF-45 | Test: editar un insumo cambia su nombre y su cantidad ya escritos, guarda sin pedir confirmación y devuelve los valores nuevos; el insumo sigue existiendo. |
+| RF-46 | Test: editar con nombre «» y «   » → error «el nombre es obligatorio» y el insumo conserva su nombre y su cantidad. |
+| RF-47 | Test: editar con cantidad «» y «   » → error «la cantidad es obligatoria» y el insumo conserva su nombre y su cantidad. |
+| RF-48 | Test: «  Elástico  » y « 2 metros » editados se guardan recortados; «1/2 metro» y «un poco» se guardan tal cual y se muestran igual. |
+| RF-49 | Test: nombre editado de 80 caracteres se acepta; de 81 se rechaza con «el máximo es 80 caracteres» y el insumo no cambia. |
+| RF-50 | Test: cantidad editada de 40 caracteres se acepta; de 41 se rechaza con «el máximo es 40 caracteres» y el insumo no cambia. |
+| RF-51 | Test: editar un insumo comprado lo deja comprado y en el mismo lugar del grupo de comprados; editar uno pendiente lo deja pendiente y en su lugar. |
+| RF-52 | Test: editar una nota con dos fotos cambia el título y el texto, no pide confirmación, no toca las fotos y no cambia la fecha de alta; la lista muestra el título nuevo y el conteo de fotos y la miniatura de la fila siguen iguales. |
+| RF-53 | Test: editar con título «» y «   » → error «el título es obligatorio» y la nota conserva su título y su texto. |
+| RF-54 | Test: un texto editado que llega con los finales de línea que envía el navegador se guarda con un salto simple por línea y cada salto cuenta uno —2000 se aceptan y 2001 se rechazan—; dejar el texto vacío se acepta. El recorte de un título editado («  Lista de compras  ») no tiene un test propio: lo cubre `notes.normalize`, ya probado en el alta, porque la edición reutiliza el mismo normalizador. |
+| RF-55 | Test: título editado de 80 caracteres se acepta; de 81 se rechaza con «el máximo es 80 caracteres» y la nota no cambia. |
+| RF-56 | Test: texto editado de 2000 caracteres se acepta; de 2001 se rechaza con «el máximo es 2000 caracteres» y la nota no cambia. |
+| RF-57 | Test: con tres notas, editar la del medio la deja en el mismo lugar, con las mismas fotos en su orden, el mismo conteo de fotos y la misma miniatura, y la lista muestra el título nuevo. |
+| RF-58 | Test: editar una nota no agrega, no quita ni reemplaza fotos; agregar y quitar fotos sigue por las acciones de la nota (RF-23, RF-26). Manual: la hoja de edición no ofrece fotos. |
+| RF-59 | Test (API): guardar una edición de insumo y de nota responde sin pedir confirmación. Manual (vista): la hoja de edición no muestra autor, fecha de modificación ni historial. |
+| RF-60 | Test: la edición de un insumo se abre desde «Editar» en el menú de acciones de su fila y la de una nota desde «Editar» en su detalle; cerrar la edición sin confirmar deja el insumo y la nota con sus valores, sus fotos y su lugar, sin guardar nada. Manual: a 390 px, «Editar» mide al menos 44 px en los dos lugares. |
 | RNF-1 | Manual: a 390 px, recorrer Insumos, una nota y el visor; la página no se desplaza de costado y los botones, las tildes, los campos y las filas miden al menos 44 px. |
 | RNF-2 | Manual: recorrer Insumos y Notas y comprobar que todos los textos están en español. |
 | RNF-3 | Manual: actualizar la app con insumos pendientes y comprados y con notas con y sin fotos, y verificar que todo sigue igual. |
@@ -254,7 +316,7 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 
 - **Insumos: una lista global del taller, no por marca.** Los insumos son lo que hay que comprar para el taller, no un dato de un modelo ni de una marca; colgarlos de una marca obligaría a repetir el mismo elástico en cada una y a recorrer marcas para ver la lista de compras (RF-1). Es una sola lista para las dos personas, no una lista por persona: las dos ven y tocan la misma, y la sincronización entre los dos celulares es la spec 005.
 - **La cantidad de un insumo es texto libre.** «2 metros», «un poco» y «3 botones» no comparten unidad; un número obligaría a inventar una unidad y a convertir a mano. Se guarda tal cual y no se interpreta ni se convierte, así que tampoco se suma ni se muestra como total (RF-1, RF-6).
-- **Longitudes: nombre de insumo hasta 80, cantidad hasta 40, título de nota hasta 80 y texto hasta 2000 caracteres, contados después de recortar los espacios de los extremos.** El nombre y el título siguen el máximo de 80 de la spec 001 (RF-56) para que un nombre se comporte igual en toda la app; 40 alcanza para «2 metros y medio de elástico de 3 cm» sin cortar lo que se quiere decir, y 2000 cubre una nota larga con saltos de línea sin convertirla en un documento; cada salto de línea cuenta como un carácter, porque se guarda y se muestra tal cual (RF-6 a RF-8, RF-20 a RF-22).
+- **Longitudes: nombre de insumo hasta 80, cantidad hasta 40, título de nota hasta 80 y texto hasta 2000 caracteres, contados después de recortar los espacios de los extremos.** El nombre y el título siguen el máximo de 80 de la spec 001 (RF-56) para que un nombre se comporte igual en toda la app; 40 alcanza para «2 metros y medio de elástico de 3 cm» sin cortar lo que se quiere decir, y 2000 cubre una nota larga con saltos de línea sin convertirla en un documento; cada salto de línea cuenta como un carácter, porque se guarda y se muestra con sus saltos y los finales de línea que envía el navegador se normalizan a un salto simple (RF-6 a RF-8, RF-20 a RF-22).
 - **Nombres de insumos repetidos permitidos.** Es un recordatorio de compras, no un catálogo: dos «Elástico» con la misma cantidad o con cantidades distintas son dos compras reales. Controlar la unicidad agregaría un error que nadie pidió y obligaría a inventar nombres; por la misma razón, los títulos de las notas tampoco se controlan (RF-9).
 - **Tildar y destildar «comprado» no pide confirmación.** Es un cambio reversible con un solo toque y no borra nada; solo las bajas definitivas piden confirmación (RF-10, RF-11).
 - **«Limpiar comprados» avisa cuántos borra; sin comprados, la acción no aparece.** Es un borrado en bloque y definitivo, así que el aviso dice el número exacto; ofrecer la acción con cero comprados sería un botón que no hace nada (RF-13, RF-14).
@@ -265,13 +327,17 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 - **Se puede quitar una foto individual y liberar el cupo.** Una foto mal elegida no debe obligar a borrar la nota entera; como el cupo de cinco solo tiene sentido si después se puede volver a cargar, las fotos de una nota se agregan y se quitan una por una, también después de crearla, y quitar una del medio conserva el resto en su orden de alta (RF-23, RF-26, RF-27, RF-29).
 - **Agregar una foto está siempre disponible mientras haya lugar.** La acción depende del cupo de cinco, no de que haya una tira de fotos: una nota creada solo con título, o a la que se le quitó la última foto, se ve sin tira y sin placeholder, pero con la acción de agregar; si dependiera de la tira, esa nota nunca podría recibir su primera foto (RF-23, RF-26, RF-33).
 - **No se reemplaza una foto de una nota.** Para cambiarla se quita y se agrega otra, que ocupa el mismo lugar del cupo; una acción de reemplazo sumaría un control para el mismo resultado (RF-33).
-- **Editar el título o el texto queda fuera; las fotos no.** Corregir un texto obligaría a una pantalla de edición completa, que la spec no necesita; agregar o quitar fotos, en cambio, es una acción puntual que ya existe en la tira de fotos y es lo que hace útil el cupo de cinco (RF-33, fuera de alcance).
+- **Editar reutiliza las mismas validaciones y límites del alta.** Un insumo editado se recorta y se valida igual que uno nuevo —nombre obligatorio de hasta 80, cantidad obligatoria de hasta 40 y siempre texto libre—, y una nota editada también: título obligatorio de hasta 80, texto opcional de hasta 2000 con cada salto contado y los finales de línea normalizados, con los mismos mensajes del alta (RF-6 a RF-8, RF-18 a RF-22, RF-48 a RF-50, RF-54 a RF-56). Dos juegos de reglas dejarían guardados datos que la app no habría aceptado al crear, y un límite más estricto en una pantalla que en la otra haría que el mismo texto fuera válido al crearlo e inválido al corregirlo; reutilizar las reglas también evita duplicar mensajes y pruebas.
+- **Editar no pide confirmación.** La confirmación existe para lo definitivo: borrar un insumo, limpiar los comprados, quitar una foto o borrar una nota. Editar no pierde nada —el insumo o la nota siguen ahí, con sus fotos y su lugar—, así que un aviso extra sería un paso de más en la corrección de todos los días (RF-45, RF-52, RF-59).
+- **«Editar» vive donde ya están las acciones de cada cosa.** En un insumo, en el menú de acciones de su fila, el mismo que borra; en una nota, en su detalle, donde se lee el texto que se va a corregir. No se agrega una pantalla nueva ni un botón suelto por fila: una sola acción por lugar, con 44 píxeles como el resto, y cerrar la edición sin confirmar no guarda nada porque editar es un cambio explícito (RF-45, RF-52, RF-60).
+- **Editar no reordena ni cambia fechas ni estado.** Un insumo conserva su tilde de «comprado» y su lugar dentro de su grupo, y una nota conserva su fecha de alta y su posición en la lista, porque el orden cuenta cuándo se anotó cada cosa y no cuándo se corrigió; si editar moviera filas, corregir un nombre reacomodaría la lista que la usuaria estaba mirando y le costaría seguir el hilo, y una nota corregida no es una nota nueva (RF-51, RF-52, RF-57, RF-43, RF-44).
+- **La edición de una nota no toca sus fotos.** Se cambian solo el título y el texto; las fotos se agregan y se quitan una por una con las acciones que ya existen en la nota, así que el cupo de cinco, el orden de alta y la miniatura de la lista no dependen de la edición y no hay dos formas de cambiar una foto (RF-33, RF-52, RF-57, RF-58).
 - **Toda eliminación pide confirmación.** Borrar un insumo, limpiar los comprados, quitar una foto y borrar una nota son definitivos y sin papelera, en línea con la regla de la spec 001 de que toda baja se avisa (allí, RF-4, RF-14 y RF-35), así que el aviso dice qué se pierde: cuántos insumos en la limpieza y cuántas fotos al borrar una nota (RF-12, RF-13, RF-24, RF-26).
 - **Orden simple y estable: insumos con pendientes primero y por orden de alta; notas con la última creada primero.** En insumos lo que importa es lo que falta comprar, y dentro de cada grupo el orden de alta hace que la lista no se reacomode al tildar; en notas lo último que se anotó es lo que se busca, como en una libreta, y «reciente» es la fecha de alta: agregar o quitar fotos no mueve la nota, porque lo anotado no cambió (RF-43, RF-44).
 - **Lista de notas con el título y la miniatura de la primera foto, y nota abierta sin placeholder.** La fila de lista es chica y sirve para reconocer la nota; la miniatura es la misma foto comprimida mostrada chica, como en la 001, sin generar otra copia. El placeholder de la 001 existe porque en una ficha la foto es lo principal, mientras que una nota es texto y un hueco de imagen vacío sería ruido; en cambio la acción de agregar sí se ve siempre que haya lugar (RF-17, RF-23, RF-27; RNF-4).
 - **Estados vacíos con texto en español y la acción de agregar.** Una pantalla vacía no explica nada; el texto dice qué falta y el botón evita buscar cómo empezar. Los textos son «Todavía no hay insumos» y «Todavía no hay notas», con el mismo patrón de `docs/design.md`; el grupo de comprados no se muestra vacío, así que no hay un cuarto texto (RF-14, RF-15, RF-25).
 - **La barra inferior pasa a cuatro secciones: Inicio, Marcas, Insumos y Notas.** Es lo que anticipa `docs/design.md`; Insumos y Notas son secciones del taller, no datos de una marca, así que viven al mismo nivel que Marcas y se llega en un toque. La barra es de las pantallas principales: el visor, las hojas de alta y los diálogos ocupan la pantalla y no la muestran (RF-38).
-- **Sin autor ni historial.** Son dos personas con el mismo nivel de acceso y sin inicio de sesión, y la spec 001 ya fijó que no se registra autoría; anotar quién tildó un insumo sumaría pasos sin aportar (RF-42).
+- **Sin autor ni historial.** Son dos personas con el mismo nivel de acceso y sin inicio de sesión, y la spec 001 ya fijó que no se registra autoría; anotar quién tildó o editó un insumo o una nota sumaría pasos sin aportar, y una edición tampoco guarda fecha de modificación ni la versión anterior (RF-42, RF-59).
 - **No se archiva ni se busca lo que no es una prenda.** Un insumo se compra o se borra y una nota se lee o se borra; archivar y buscar agregarían dos formas más de ocultar y de encontrar, para listas que se recorren de un vistazo. La búsqueda de Inicio sigue siendo solo de prendas y conjuntos (RF-39, fuera de alcance).
 
-No quedan dudas abiertas: lo que la spec no fija expresamente quedó resuelto en «Decisiones tomadas», siempre con la opción más simple.
+No hay dudas abiertas: lo que la spec no fija expresamente quedó resuelto en «Decisiones tomadas», siempre con la opción más simple. La spec está aprobada y la edición quedó implementada en la tarea T5 del plan, así que sus criterios ya están marcados; los únicos criterios que siguen sin marcar son los que dependen de probarse en el Android real: la cámara (RF-30) y el zoom de dos dedos del visor (RF-37).
