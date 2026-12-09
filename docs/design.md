@@ -2,13 +2,20 @@
 Referencia visual aprobada (mockup navegable). La interfaz debe seguirla. Si algo choca con una spec, manda la spec y se avisa.
 
 ## Pantallas (390 px de ancho, una sola página con barra inferior)
-1. **Inicio:** buscador, chips de filtro de stock (Todas, Con stock, Poco, Sin stock), contador de prendas y lista de prendas (miniatura, nombre, ruta y etiqueta de estado).
+1. **Inicio:** buscador global visible al abrir, botón de filtros con la cantidad de activos y su hoja, chips de resumen de los filtros activos, «Limpiar todo», contador de prendas y lista de prendas y conjuntos (miniatura, nombre, ruta y etiqueta de estado). El antiguo chip «Todas» se reemplaza por «Limpiar todo»: harían lo mismo y dos controles para la misma acción confunden.
 2. **Marcas:** lista con etiqueta Propia o Terceros y botón «+ Nueva marca». Aclaración: el nombre se puede cambiar.
 3. **Carpeta:** migas de pan (Marca › Carpeta › Subcarpeta) tocables, subcarpetas con cantidad de prendas, prendas, estado vacío y botones «+ Carpeta» y «+ Prenda».
 4. **Ficha de prenda:** tira de fotos con botón «Cámara o galería», nombre, etiqueta de estado, ruta, «Forma parte de» (si es pieza de un conjunto), tarjeta con tela, descripción y talles, variantes, tabla de stock (solo marca propia), piezas (solo conjuntos) y botones «Archivar» y «Eliminar».
-5. **Insumos** y 6. **Notas:** listas con botón de agregar; las notas pueden llevar fotos.
-- Barra superior con botón volver y título. Barra inferior con 4 secciones: Inicio, Marcas, Insumos y Notas.
+5. **Insumos** y 6. **Notas:** listas con botón de agregar; las notas pueden llevar fotos (spec 004).
+- Barra superior con botón volver y título. Barra inferior con Inicio y Marcas; Insumos y Notas se suman en la spec 004.
 - Crear (marca, carpeta, prenda, insumo, nota) se hace en una hoja que sube desde abajo. Confirmar eliminar o archivar, en un diálogo centrado.
+
+## Buscador y filtros de Inicio
+- **Buscador global:** busca en el nombre, la descripción y la tela (los conjuntos no tienen tela) de todas las marcas y carpetas a la vez. No distingue mayúsculas, tildes, ñ ni diéresis, y cada palabra vale por fragmento y en cualquier orden: todas las palabras escritas tienen que aparecer, cada una en al menos uno de esos campos. No busca el nombre de la marca, de la carpeta ni de la variante; esos datos se eligen con los filtros. Una búsqueda vacía o con solo espacios es como no tener texto.
+- **Seis filtros de selección múltiple:** Marca, Tipo de marca (propia o de terceros), Carpeta, Variante, Talle y Estado de stock. Se puede elegir más de un valor de cada filtro y se suman (basta que coincida uno); los filtros distintos se exigen a la vez. La carpeta incluye todas sus subcarpetas, y una misma prenda no se repite si cae en dos carpetas solapadas. La hoja de filtros muestra cada opción con su texto en español y casillas de 44 px; la carpeta muestra su ruta («Taller > Vestidos») y avisa «Incluye sus subcarpetas».
+- **Chips y «Limpiar todo»:** debajo del buscador se listan los valores activos como resumen («Marca: Taller», «Talle: 90», «Estado: Poco stock»). Limpiar todo borra el texto y los seis filtros y vuelve a la lista completa; aparece solo con texto o algún filtro.
+- **Resultados:** cada prenda o conjunto aparece una vez, con miniatura o placeholder, nombre, ruta separada por «>» y, cuando corresponde, la etiqueta de estado («Sin stock», «Poco stock», «Con stock» o «Ficha técnica») y «Conjunto». No se muestra el tipo de marca: no aparecen «Propia» ni «Terceros», porque «Ficha técnica» ya distingue a las prendas de terceros.
+- **Estados vacíos:** con texto o filtros y sin coincidencias se ve «Ningún resultado» con «Limpiar todo», sin borrar lo escrito ni los filtros. Sin texto ni filtros y sin datos se ve «Todavía no hay marcas» + «Crear la primera marca», o «Todavía no hay prendas» + «Ir a Marcas» si ya hay marcas.
 
 ## Colores
 | Uso | Color |

@@ -21,6 +21,7 @@ from backend.services import (
     images,
     names,
     photos,
+    search,
     sets,
     sizes,
     stock,
@@ -596,6 +597,59 @@ def _pagination_json(page, total, per_page=FOLDER_PAGE_SIZE) -> dict:
         "total": total,
         "has_more": has_more,
         "next_page": page + 1 if has_more else None,
+    }
+
+
+def _search_int_values(name):
+    """Valores enteros de un parámetro repetido; `None` si alguno no lo es."""
+    values = []
+    for raw in request.args.getlist(name):
+        try:
+            values.append(int(raw))
+        except (TypeError, ValueError):
+            return None
+    return values
+
+
+def _search_filters():
+    """Lee texto y filtros de la URL con `getlist`; devuelve `(filtros, error)`.
+
+    Los parámetros repetidos se suman dentro de cada filtro. Un valor con coma
+    es un valor válido y no se parte. Los ids inexistentes no son error: el
+    servicio devuelve una lista vacía (RF-17).
+    """
+    filters = {"q": request.args.get("q")}
+
+    for parameter, key in (
+        ("brand", "brands"),
+        ("folder", "folders"),
+        ("size", "sizes"),
+    ):
+        values = _search_int_values(parameter)
+        if values is None:
+            return None, errors.SEARCH_INVALID_FILTER
+        filters[key] = values
+
+    brand_types = request.args.getlist("brand_type")
+    if any(value not in BRAND_TYPES for value in brand_types):
+        return None, errors.SEARCH_INVALID_BRAND_TYPE
+    filters["brand_types"] = brand_types
+
+    filters["variants"] = request.args.getlist("variant")
+
+    states = request.args.getlist("state")
+    if any(value not in search.FILTER_STATES for value in states):
+        return None, errors.SEARCH_INVALID_STATE
+    filters["states"] = states
+
+    return filters, None
+
+
+def _search_photo(photo, garment_name) -> dict:
+    """Miniatura de la primera foto, con su texto alternativo (RF-21)."""
+    return {
+        "url": f"/uploads/{photo.filename}",
+        "alt": f"Foto de {garment_name}",
     }
 
 
@@ -1543,6 +1597,86 @@ def create_app(config=None):
                     for garment in garments
                 ]
             }
+        )
+
+    @app.get("/api/search")
+    def search_garments():
+        """Búsqueda global de Inicio con un snapshot nuevo en cada pedido.
+
+        Hace siempre las mismas consultas planas —marcas, carpetas, prendas no
+        archivadas, totales de stock, totales de conjuntos, variantes, talles y
+        primeras fotos— y delega el filtrado en el servicio puro. No hay caché
+        entre pedidos: una prenda creada, editada, archivada o borrada desde
+        otro celular se ve en la búsqueda siguiente (RF-18, RF-28, RNF-3).
+        """
+        filters, error = _search_filters()
+        if error is not None:
+            return _error_response(error)
+
+        brands = Brand.query.all()
+        folders = Folder.query.all()
+        garments = Garment.query.filter_by(archived=False).all()
+        garment_ids = [garment.id for garment in garments]
+
+        brand_type_by_id = {brand.id: brand.type for brand in brands}
+        brand_types = {
+            folder.id: brand_type_by_id.get(folder.brand_id)
+            for folder in folders
+        }
+        stock_summaries = _stock_summaries(garments, brand_types)
+
+        variants = [
+            {"id": variant.id, "garment_id": variant.garment_id, "name": variant.name}
+            for variant in _variants_for_garments(garment_ids)
+        ]
+        sizes = (
+            [
+                {"garment_id": row.garment_id, "value": row.value}
+                for row in Size.query.filter(Size.garment_id.in_(garment_ids)).all()
+            ]
+            if garment_ids
+            else []
+        )
+        photo_map = _first_garment_photo_map(garment_ids)
+        garment_names = {garment.id: garment.name for garment in garments}
+        photos = {
+            garment_id: _search_photo(photo, garment_names[garment_id])
+            for garment_id, photo in photo_map.items()
+        }
+
+        return jsonify(
+            search.search(
+                garments=[
+                    {
+                        "id": garment.id,
+                        "name": garment.name,
+                        "kind": garment.kind,
+                        "description": garment.description,
+                        "fabric": garment.fabric,
+                        "folder_id": garment.folder_id,
+                        "archived": garment.archived,
+                    }
+                    for garment in garments
+                ],
+                brands=[
+                    {"id": brand.id, "name": brand.name, "type": brand.type}
+                    for brand in brands
+                ],
+                folders=[
+                    {
+                        "id": folder.id,
+                        "name": folder.name,
+                        "parent_id": folder.parent_id,
+                        "brand_id": folder.brand_id,
+                    }
+                    for folder in folders
+                ],
+                variants=variants,
+                sizes=sizes,
+                stock_summaries=stock_summaries,
+                photos=photos,
+                filters=filters,
+            )
         )
 
     @app.get("/api/garments/<int:garment_id>/sets")

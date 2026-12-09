@@ -265,6 +265,44 @@ export function listArchived() {
   return request("/api/archived");
 }
 
+// Búsqueda global de Inicio: los seis filtros viajan como parámetros repetidos.
+export function searchGarments({
+  q = "",
+  brands = [],
+  brandTypes = [],
+  folders = [],
+  variants = [],
+  sizes = [],
+  states = [],
+} = {}) {
+  const params = new URLSearchParams();
+  const text = String(q ?? "").trim();
+  if (text) {
+    params.set("q", text);
+  }
+  for (const id of brands) {
+    params.append("brand", String(id));
+  }
+  for (const type of brandTypes) {
+    params.append("brand_type", String(type));
+  }
+  for (const id of folders) {
+    params.append("folder", String(id));
+  }
+  for (const key of variants) {
+    params.append("variant", String(key));
+  }
+  for (const size of sizes) {
+    params.append("size", String(size));
+  }
+  for (const state of states) {
+    params.append("state", String(state));
+  }
+
+  const query = params.toString();
+  return request(`/api/search${query ? `?${query}` : ""}`);
+}
+
 export function archiveGarment(id) {
   return request(`/api/garments/${id}/archive`, { method: "POST" });
 }

@@ -12,7 +12,16 @@ from sqlalchemy import event
 
 from backend.app import create_app
 from backend.db import db
-from backend.models import Brand, Folder, Garment, Photo, Stock
+from backend.models import (
+    Brand,
+    Folder,
+    Garment,
+    Photo,
+    SetPiece,
+    Size,
+    Stock,
+    Variant,
+)
 
 PAGE_SIZE = 24
 GARMENTS = 500
@@ -168,6 +177,174 @@ def test_first_page_responds_within_a_local_budget(client, app):
 
     assert page["pagination"]["total"] == 25
     # Presupuesto local holgado: el objetivo de 3 s es del Android real.
+    assert elapsed < 2.0
+
+
+SEARCH_GARMENTS = 500
+SEARCH_BRANDS = (
+    ("Taller Uno", "propia"),
+    ("Taller Dos", "propia"),
+    ("Proveedor", "terceros"),
+)
+
+
+def seed_search_corpus(app):
+    """Siembra 500 prendas no archivadas en varias marcas y carpetas, con fotos.
+
+    Suma dos conjuntos para que el snapshot ejecute también el cálculo de las
+    piezas y el endpoint mantenga sus ocho consultas fijas.
+    """
+    with app.app_context():
+        brands = [
+            Brand(name=name, name_key=name.lower(), type=brand_type)
+            for name, brand_type in SEARCH_BRANDS
+        ]
+        db.session.add_all(brands)
+        db.session.flush()
+
+        folders = []
+        for brand in brands:
+            root = Folder(
+                name="Ropa", name_key="ropa", brand_id=brand.id, parent_id=None
+            )
+            db.session.add(root)
+            db.session.flush()
+            folders.append(root)
+            for index in range(4):
+                child = Folder(
+                    name=f"Carpeta {index + 1}",
+                    name_key=f"carpeta {index + 1}",
+                    brand_id=brand.id,
+                    parent_id=root.id,
+                )
+                db.session.add(child)
+                folders.append(child)
+        db.session.flush()
+
+        garments = [
+            Garment(
+                name=f"Prenda {index:03d}",
+                name_key=f"prenda {index:03d}",
+                kind="prenda",
+                description="Rojo" if index % 2 == 0 else "",
+                fabric="Lino" if index % 3 == 0 else "",
+                folder_id=folders[index % len(folders)].id,
+                archived=False,
+            )
+            for index in range(SEARCH_GARMENTS)
+        ]
+        db.session.add_all(garments)
+        db.session.flush()
+
+        db.session.add_all(
+            [
+                Variant(garment_id=garment.id, name="Rojo", name_key="rojo")
+                for garment in garments[:100]
+            ]
+        )
+        db.session.add_all(
+            [Size(garment_id=garment.id, value=90) for garment in garments[:200]]
+        )
+        db.session.add_all(
+            [
+                Stock(
+                    prenda_id=garment.id,
+                    variante_id=None,
+                    variante_key=0,
+                    talle=90,
+                    cantidad=5,
+                )
+                for garment in garments[:50]
+            ]
+        )
+        db.session.add_all(
+            [
+                Photo(
+                    garment_id=garment.id,
+                    filename=f"foto-{garment.id}.jpg",
+                    position=1,
+                )
+                for garment in garments
+            ]
+        )
+
+        conjuntos = [
+            Garment(
+                name="Conjunto A",
+                name_key="conjunto a",
+                kind="conjunto",
+                description="",
+                fabric="",
+                folder_id=folders[1].id,
+                archived=False,
+            ),
+            Garment(
+                name="Conjunto B",
+                name_key="conjunto b",
+                kind="conjunto",
+                description="",
+                fabric="",
+                folder_id=folders[1].id,
+                archived=False,
+            ),
+        ]
+        db.session.add_all(conjuntos)
+        db.session.flush()
+        db.session.add_all(
+            [
+                SetPiece(
+                    conjunto_id=conjuntos[0].id,
+                    pieza_id=garments[0].id,
+                    position=1,
+                ),
+                SetPiece(
+                    conjunto_id=conjuntos[0].id,
+                    pieza_id=garments[1].id,
+                    position=2,
+                ),
+                SetPiece(
+                    conjunto_id=conjuntos[1].id,
+                    pieza_id=garments[2].id,
+                    position=1,
+                ),
+            ]
+        )
+        db.session.commit()
+
+        return [brand.id for brand in brands], [folder.id for folder in folders]
+
+
+def search_api(client, query=None):
+    response = client.get("/api/search", query_string=query or {})
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()
+
+
+def test_search_queries_do_not_grow_with_the_result_count(client, app):
+    seed_search_corpus(app)
+
+    big, big_queries = count_queries(app, lambda: search_api(client))
+    small, small_queries = count_queries(
+        app, lambda: search_api(client, {"q": "prenda 000"})
+    )
+
+    assert big["total"] == SEARCH_GARMENTS + 2
+    assert small["total"] == 1
+    assert big_queries == small_queries
+    assert big_queries == 8
+    assert big_queries <= 12
+    # Un número fijo de consultas, sin una por prenda (no hay N+1).
+    assert big_queries < len(big["results"])
+
+
+def test_search_responds_within_a_local_budget(client, app):
+    seed_search_corpus(app)
+
+    started = time.perf_counter()
+    body = search_api(client)
+    elapsed = time.perf_counter() - started
+
+    assert body["total"] == SEARCH_GARMENTS + 2
     assert elapsed < 2.0
 
 

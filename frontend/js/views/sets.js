@@ -28,8 +28,8 @@ let createContext = null;
 let pieceContext = null;
 
 async function loadAllPieces() {
-  const { garments } = await loadHome();
-  return garments.filter((item) => item.garment.kind === "prenda");
+  const { results } = await loadHome();
+  return results.filter((item) => item.garment.kind === "prenda");
 }
 
 function pieceLabel(item) {
@@ -49,7 +49,7 @@ function pieceChecks(items) {
       el("input", {
         attrs: { type: "checkbox", name: "piece", value: String(item.garment.id) },
       }),
-      thumbnail(item.garment.photos?.[0] || null, `Foto de ${item.garment.name}`),
+      thumbnail(item.photo, `Foto de ${item.garment.name}`),
       el("span", {}, [
         el("strong", { text: item.garment.name }),
         el("small", { text: item.path.join(" > ") }),

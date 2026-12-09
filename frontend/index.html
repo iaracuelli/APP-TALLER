@@ -341,6 +341,21 @@
     </form>
   </dialog>
 
+  <dialog id="filters-sheet" class="sheet" aria-labelledby="filters-title">
+    <div class="sheet-body">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="filters-head">
+        <h2 id="filters-title">Filtros</h2>
+        <button type="button" id="filters-clear" class="text-button" hidden>Quitar todo</button>
+      </div>
+      <div id="filters-sections" class="filters-sections"></div>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="button" id="filters-apply">Aplicar</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="actions-sheet" class="sheet" aria-labelledby="actions-title">
     <div class="sheet-body">
       <div class="sheet-handle" aria-hidden="true"></div>

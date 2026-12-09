@@ -5,10 +5,10 @@ import {
   listBrandFolders,
   openFolder,
   openGarment,
+  searchGarments,
 } from "./api.js";
 
 let brandsCache = null;
-let homeCache = null;
 const brandSnapshots = new Map();
 const garmentCache = new Map();
 
@@ -30,7 +30,6 @@ function garmentPath(brand, folders, folderId) {
 
 export function invalidateAll() {
   brandsCache = null;
-  homeCache = null;
   brandSnapshots.clear();
   garmentCache.clear();
 }
@@ -181,53 +180,7 @@ export async function loadGarment(garmentId, force = false) {
   return promise;
 }
 
-async function allGarmentsInFolder(snapshot, folder) {
-  const first = snapshot.byFolder.get(folder.id);
-  const garments = [...(first?.garments || [])];
-  let pagination = first?.pagination;
-
-  while (pagination?.has_more) {
-    const next = await openFolder(folder.id, { page: pagination.next_page });
-    garments.push(...next.garments);
-    pagination = next.pagination;
-  }
-
-  return garments;
-}
-
-export async function loadHome(force = false) {
-  if (!force && homeCache) {
-    return homeCache;
-  }
-
-  const brands = await loadBrands(force);
-  const references = [];
-
-  for (const brand of brands) {
-    const snapshot = await loadBrandSnapshot(brand.id, force);
-    for (const folder of snapshot.folders) {
-      for (const garment of await allGarmentsInFolder(snapshot, folder)) {
-        references.push({ ...garment, folderId: folder.id, snapshot });
-      }
-    }
-  }
-
-  const garments = [];
-  for (const reference of references) {
-    try {
-      garments.push(await loadGarment(reference.id, force));
-    } catch {
-      garments.push({
-        garment: reference,
-        path: pathForFolder(reference.snapshot, reference.folderId),
-      });
-    }
-  }
-
-  garments.sort((a, b) =>
-    a.garment.name.localeCompare(b.garment.name, "es"),
-  );
-
-  homeCache = { brands, garments };
-  return homeCache;
+// Inicio usa una sola petición a `/api/search`; no se guarda entre visitas.
+export async function loadHome(params = {}) {
+  return searchGarments(params);
 }

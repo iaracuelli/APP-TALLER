@@ -114,3 +114,15 @@ STOCK_TO_THIRD_PARTY = Error(
     "STOCK_TO_THIRD_PARTY",
     "primero debe dejar el stock en 0 para mover a una marca de terceros",
 )
+SEARCH_INVALID_FILTER = Error(
+    "SEARCH_INVALID_FILTER",
+    "los filtros de marca, carpeta y talle deben ser números enteros",
+)
+SEARCH_INVALID_BRAND_TYPE = Error(
+    "SEARCH_INVALID_BRAND_TYPE",
+    "el tipo de marca debe ser 'propia' o 'terceros'",
+)
+SEARCH_INVALID_STATE = Error(
+    "SEARCH_INVALID_STATE",
+    "el estado debe ser 'sin_stock', 'poco_stock' o 'con_stock'",
+)
