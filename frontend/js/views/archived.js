@@ -108,7 +108,7 @@ async function restore(garment, button) {
 
 export async function showArchivedView(token) {
   activeToken = token;
-  setShell({ title: "Archivadas", back: "#/", active: null });
+  setShell({ title: "Archivadas", back: "#/", active: "brands" });
   renderView(loadingView("Cargando archivadas…"));
 
   try {

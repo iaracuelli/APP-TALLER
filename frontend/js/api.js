@@ -323,3 +323,74 @@ export function deletePhoto(id, { confirm = false } = {}) {
   const query = confirm ? "?confirm=true" : "";
   return request(`/api/photos/${id}${query}`, { method: "DELETE" });
 }
+
+// Insumos: lista única del taller (sin marca, carpeta ni prenda).
+export function listSupplies() {
+  return request("/api/supplies");
+}
+
+export function createSupply({ name, quantity }) {
+  return request("/api/supplies", { method: "POST", body: { name, quantity } });
+}
+
+export function setSupplyBought(id, bought) {
+  return request(`/api/supplies/${id}`, { method: "PATCH", body: { bought } });
+}
+
+export function deleteSupply(id, { confirm = false } = {}) {
+  const query = confirm ? "?confirm=true" : "";
+  return request(`/api/supplies/${id}${query}`, { method: "DELETE" });
+}
+
+export function previewSuppliesClear() {
+  return request("/api/supplies/clear-preview");
+}
+
+export function clearBoughtSupplies() {
+  return request("/api/supplies/bought?confirm=true", { method: "DELETE" });
+}
+
+// Notas y sus fotos: el alta siempre viaja como multipart.
+export function listNotes() {
+  return request("/api/notes");
+}
+
+export function openNote(id) {
+  return request(`/api/notes/${id}`);
+}
+
+export async function createNote({ title, text = "", files = [] }) {
+  const body = new FormData();
+  body.append("title", title);
+  body.append("text", text);
+  for (const file of files) {
+    body.append("file", file);
+  }
+  return readResponse(
+    await fetch("/api/notes", {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      body,
+    }),
+  );
+}
+
+export function previewNoteDeletion(id) {
+  return request(`/api/notes/${id}/deletion-preview`);
+}
+
+export function deleteNote(id, { confirm = false } = {}) {
+  const query = confirm ? "?confirm=true" : "";
+  return request(`/api/notes/${id}${query}`, { method: "DELETE" });
+}
+
+export function addNotePhoto(noteId, file) {
+  return sendPhoto(`/api/notes/${noteId}/photos`, "POST", file);
+}
+
+export function deleteNotePhoto(noteId, photoId, { confirm = false } = {}) {
+  const query = confirm ? "?confirm=true" : "";
+  return request(`/api/notes/${noteId}/photos/${photoId}${query}`, {
+    method: "DELETE",
+  });
+}

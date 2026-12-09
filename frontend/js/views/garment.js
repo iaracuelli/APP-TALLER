@@ -643,7 +643,7 @@ async function reload() {
 
 export async function showGarmentView(token, garmentId) {
   activeToken = token;
-  setShell({ title: "Prenda", back: "#/marcas", active: null });
+  setShell({ title: "Prenda", back: "#/marcas", active: "brands" });
   renderView(loadingView("Cargando ficha…"));
 
   try {
@@ -661,7 +661,7 @@ export async function showGarmentView(token, garmentId) {
       back: detail.garment.archived
         ? "#/archivadas"
         : `#/marcas/${detail.brand.id}/carpeta/${detail.folder.id}`,
-      active: null,
+      active: "brands",
     });
     render();
   } catch (error) {

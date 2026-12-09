@@ -1,3 +1,4 @@
+from datetime import timezone
 from pathlib import Path
 
 from flask import Flask, current_app, jsonify, request, send_from_directory
@@ -10,21 +11,26 @@ from backend.models import (  # noqa: F401  (registra las tablas)
     Brand,
     Folder,
     Garment,
+    Note,
+    NotePhoto,
     Photo,
     SetPiece,
     Size,
     Stock,
+    Supply,
     Variant,
 )
 from backend.services import (
     errors,
     images,
     names,
+    notes,
     photos,
     search,
     sets,
     sizes,
     stock,
+    supplies,
     tree,
 )
 
@@ -34,6 +40,117 @@ FOLDER_PAGE_SIZE = 24
 
 def _brand_json(brand: Brand) -> dict:
     return {"id": brand.id, "name": brand.name, "type": brand.type}
+
+
+def _supply_json(supply: Supply) -> dict:
+    return {
+        "id": supply.id,
+        "name": supply.name,
+        "quantity": supply.quantity,
+        "bought": supply.bought,
+    }
+
+
+def _supply_counts(rows) -> dict:
+    return {
+        "pending": supplies.pending_count(rows),
+        "bought": supplies.bought_count(rows),
+    }
+
+
+def _note_photo_json(photo: NotePhoto) -> dict:
+    return {
+        "id": photo.id,
+        "filename": photo.filename,
+        "position": photo.position,
+        "url": f"/uploads/{photo.filename}",
+    }
+
+
+def _note_photos(note_id) -> list[NotePhoto]:
+    """Fotos de una nota en el orden de alta."""
+    return (
+        NotePhoto.query.filter_by(note_id=note_id)
+        .order_by(NotePhoto.position, NotePhoto.id)
+        .all()
+    )
+
+
+def _note_photos_map(note_ids) -> dict[int, list[NotePhoto]]:
+    """Fotos de todas las notas de la lista con dos consultas fijas."""
+    if not note_ids:
+        return {}
+    rows = (
+        NotePhoto.query.filter(NotePhoto.note_id.in_(note_ids))
+        .order_by(NotePhoto.position, NotePhoto.id)
+        .all()
+    )
+    grouped = {}
+    for photo in rows:
+        grouped.setdefault(photo.note_id, []).append(photo)
+    return grouped
+
+
+def _note_list_json(note: Note, photos_) -> dict:
+    """Fila de la lista: título, conteo y solo la primera foto (RF-17)."""
+    first = notes.first_photo(photos_)
+    return {
+        "id": note.id,
+        "title": note.title,
+        "created_at": _note_created_at(note),
+        "photo_count": notes.photo_count(photos_),
+        "photo": _note_photo_json(first) if first is not None else None,
+    }
+
+
+def _note_created_at(note: Note) -> str:
+    """Fecha ISO 8601 en UTC; SQLite la devuelve sin zona horaria."""
+    created_at = note.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return created_at.isoformat()
+
+
+def _note_json(note: Note, photos_=None) -> dict:
+    if photos_ is None:
+        photos_ = _note_photos(note.id)
+    return {
+        "id": note.id,
+        "title": note.title,
+        "text": note.text,
+        "created_at": _note_created_at(note),
+        "photos": [_note_photo_json(photo) for photo in photos_],
+    }
+
+
+def _photo_error(upload, error: errors.Error) -> dict:
+    """Motivo por el que una subida no se guardó (RF-31, RF-32)."""
+    return {
+        "filename": upload.filename,
+        "code": error.code,
+        "message": error.message,
+    }
+
+
+def _save_note_photo(note_id, upload, position):
+    """Comprime y guarda una foto con su fila; devuelve `(foto, error)`."""
+    filename = images.new_filename()
+    destination = Path(current_app.config["UPLOAD_FOLDER"]) / filename
+    try:
+        upload.stream.seek(0)
+        images.compress(upload.stream, destination)
+    except images.InvalidImage:
+        return None, errors.INVALID_IMAGE
+
+    photo = NotePhoto(note_id=note_id, filename=filename, position=position)
+    db.session.add(photo)
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        destination.unlink(missing_ok=True)
+        raise
+    return photo, None
 
 
 def _error_response(error: errors.Error, **extra):
@@ -2011,6 +2128,222 @@ def create_app(config=None):
         db.session.delete(variant)
         db.session.commit()
         return jsonify({"deleted": True})
+
+    @app.get("/api/supplies")
+    def list_supplies():
+        """Lista única del taller: pendientes primero y conteos (RF-2, RF-14, RF-43)."""
+        rows = Supply.query.all()
+        return jsonify(
+            {
+                "supplies": [
+                    _supply_json(supply)
+                    for supply in supplies.sort_supplies(rows)
+                ],
+                "counts": _supply_counts(rows),
+            }
+        )
+
+    @app.post("/api/supplies")
+    def create_supply():
+        payload = _request_payload()
+        result = supplies.normalize(payload.get("name"), payload.get("quantity"))
+        if isinstance(result, errors.Error):
+            return _error_response(result)
+
+        name, quantity = result
+        supply = Supply(
+            name=name,
+            quantity=quantity,
+            bought=False,
+            position=supplies.next_position(Supply.query.all()),
+        )
+        db.session.add(supply)
+        db.session.commit()
+        return jsonify({"supply": _supply_json(supply)}), 201
+
+    @app.get("/api/supplies/clear-preview")
+    def preview_supplies_clear():
+        """Cuántos comprados borraría «Limpiar comprados» (RF-13, RF-14)."""
+        bought = supplies.bought_count(Supply.query.all())
+        return jsonify({"counts": {"bought": bought}})
+
+    @app.delete("/api/supplies/bought")
+    def clear_bought_supplies():
+        """Borra solo los comprados; sin `confirm` avisa y no borra (RF-13)."""
+        bought = supplies.bought_count(Supply.query.all())
+        if not _is_confirmed(request.args.get("confirm")):
+            return _error_response(
+                errors.CONFIRMATION_REQUIRED, counts={"bought": bought}
+            )
+
+        Supply.query.filter_by(bought=True).delete(synchronize_session=False)
+        db.session.commit()
+        return jsonify({"deleted": True})
+
+    @app.patch("/api/supplies/<int:supply_id>")
+    def update_supply(supply_id):
+        """Tilda o destilda sin confirmación; no edita nombre ni cantidad (RF-10, RF-11)."""
+        supply = db.session.get(Supply, supply_id)
+        if supply is None:
+            return _error_response(errors.SUPPLY_NOT_FOUND)
+
+        bought = _request_payload().get("bought")
+        if not isinstance(bought, bool):
+            return _error_response(errors.SUPPLY_INVALID_BOUGHT)
+
+        supply.bought = bought
+        db.session.commit()
+        return jsonify({"supply": _supply_json(supply)})
+
+    @app.delete("/api/supplies/<int:supply_id>")
+    def delete_supply(supply_id):
+        """Borra un insumo solo con `confirm=true` (RF-12)."""
+        supply = db.session.get(Supply, supply_id)
+        if supply is None:
+            return _error_response(errors.SUPPLY_NOT_FOUND)
+
+        if not _is_confirmed(request.args.get("confirm")):
+            return _error_response(errors.CONFIRMATION_REQUIRED)
+
+        db.session.delete(supply)
+        db.session.commit()
+        return jsonify({"deleted": True})
+
+    @app.get("/api/notes")
+    def list_notes():
+        """Lista de notas con la miniatura de la primera foto (RF-17, RF-44)."""
+        ordered = notes.sort_notes(Note.query.all())
+        photo_map = _note_photos_map([note.id for note in ordered])
+        return jsonify(
+            {
+                "notes": [
+                    _note_list_json(note, photo_map.get(note.id, []))
+                    for note in ordered
+                ]
+            }
+        )
+
+    @app.get("/api/notes/<int:note_id>")
+    def open_note(note_id):
+        """Detalle con título, texto completo y fotos ordenadas (RF-23)."""
+        note = db.session.get(Note, note_id)
+        if note is None:
+            return _error_response(errors.NOTE_NOT_FOUND)
+        return jsonify({"note": _note_json(note)})
+
+    @app.post("/api/notes")
+    def create_note():
+        """Crea la nota y guarda las fotos válidas; informa las que fallaron."""
+        result = notes.normalize(
+            request.form.get("title"), request.form.get("text")
+        )
+        if isinstance(result, errors.Error):
+            return _error_response(result)
+
+        title, text = result
+        note = Note(title=title, text=text)
+        db.session.add(note)
+        # La nota se guarda antes de las fotos: un fallo no pierde lo escrito.
+        db.session.commit()
+
+        saved = 0
+        photo_errors = []
+        for upload in _uploaded_photos():
+            if not notes.can_add_photo(saved):
+                photo_errors.append(_photo_error(upload, errors.PHOTO_LIMIT))
+                continue
+            _, error = _save_note_photo(note.id, upload, saved + 1)
+            if error is not None:
+                photo_errors.append(_photo_error(upload, error))
+                continue
+            saved += 1
+
+        return (
+            jsonify({"note": _note_json(note), "photo_errors": photo_errors}),
+            201,
+        )
+
+    @app.get("/api/notes/<int:note_id>/deletion-preview")
+    def preview_note_deletion(note_id):
+        """Cuántas fotos se pierden al borrar la nota (RF-24)."""
+        note = db.session.get(Note, note_id)
+        if note is None:
+            return _error_response(errors.NOTE_NOT_FOUND)
+        photos_ = _note_photos(note.id)
+        return jsonify({"counts": {"photos": notes.photo_count(photos_)}})
+
+    @app.delete("/api/notes/<int:note_id>")
+    def delete_note(note_id):
+        """Borra la nota, sus fotos y luego los archivos (RF-24)."""
+        note = db.session.get(Note, note_id)
+        if note is None:
+            return _error_response(errors.NOTE_NOT_FOUND)
+
+        photos_ = _note_photos(note.id)
+        count = notes.photo_count(photos_)
+        if not _is_confirmed(request.args.get("confirm")):
+            return _error_response(
+                errors.CONFIRMATION_REQUIRED, counts={"photos": count}
+            )
+
+        filenames = [photo.filename for photo in photos_]
+        db.session.delete(note)
+        db.session.commit()
+
+        payload = {"deleted": True}
+        failed = [
+            filename
+            for filename in filenames
+            if not _remove_photo_file(filename)
+        ]
+        if failed:
+            payload["photo_file_errors"] = failed
+        return jsonify(payload)
+
+    @app.post("/api/notes/<int:note_id>/photos")
+    def add_note_photo(note_id):
+        """Agrega una foto comprimida si queda cupo (RF-27 a RF-29)."""
+        note = db.session.get(Note, note_id)
+        if note is None:
+            return _error_response(errors.NOTE_NOT_FOUND)
+
+        existing = _note_photos(note.id)
+        if not notes.can_add_photo(len(existing)):
+            return _error_response(errors.PHOTO_LIMIT)
+
+        upload = _uploaded_photo()
+        if upload is None:
+            return _error_response(errors.PHOTO_REQUIRED)
+
+        photo, error = _save_note_photo(
+            note.id, upload, notes.next_photo_position(existing)
+        )
+        if error is not None:
+            return _error_response(error)
+        return jsonify({"photo": _note_photo_json(photo)}), 201
+
+    @app.delete("/api/notes/<int:note_id>/photos/<int:photo_id>")
+    def delete_note_photo(note_id, photo_id):
+        """Quita una foto con confirmación y libera su lugar (RF-26)."""
+        note = db.session.get(Note, note_id)
+        if note is None:
+            return _error_response(errors.NOTE_NOT_FOUND)
+
+        photo = NotePhoto.query.filter_by(id=photo_id, note_id=note.id).first()
+        if photo is None:
+            return _error_response(errors.NOTE_PHOTO_NOT_FOUND)
+
+        if not _is_confirmed(request.args.get("confirm")):
+            return _error_response(errors.CONFIRMATION_REQUIRED)
+
+        filename = photo.filename
+        db.session.delete(photo)
+        db.session.commit()
+
+        payload = {"deleted": True}
+        if not _remove_photo_file(filename):
+            payload["photo_file_errors"] = [filename]
+        return jsonify(payload)
 
     @app.get("/uploads/<filename>")
     def uploaded_photo(filename):

@@ -126,3 +126,33 @@ SEARCH_INVALID_STATE = Error(
     "SEARCH_INVALID_STATE",
     "el estado debe ser 'sin_stock', 'poco_stock' o 'con_stock'",
 )
+SUPPLY_NAME_REQUIRED = Error(
+    "SUPPLY_NAME_REQUIRED", "el nombre es obligatorio"
+)
+SUPPLY_QUANTITY_REQUIRED = Error(
+    "SUPPLY_QUANTITY_REQUIRED", "la cantidad es obligatoria"
+)
+SUPPLY_NAME_TOO_LONG = Error(
+    "SUPPLY_NAME_TOO_LONG", "el máximo es 80 caracteres"
+)
+SUPPLY_QUANTITY_TOO_LONG = Error(
+    "SUPPLY_QUANTITY_TOO_LONG", "el máximo es 40 caracteres"
+)
+SUPPLY_INVALID_BOUGHT = Error(
+    "SUPPLY_INVALID_BOUGHT",
+    "el valor de comprado debe ser verdadero o falso",
+)
+SUPPLY_NOT_FOUND = Error("SUPPLY_NOT_FOUND", "no existe el insumo", 404)
+NOTE_TITLE_REQUIRED = Error(
+    "NOTE_TITLE_REQUIRED", "el título es obligatorio"
+)
+NOTE_TITLE_TOO_LONG = Error(
+    "NOTE_TITLE_TOO_LONG", "el máximo es 80 caracteres"
+)
+NOTE_TEXT_TOO_LONG = Error(
+    "NOTE_TEXT_TOO_LONG", "el máximo es 2000 caracteres"
+)
+NOTE_NOT_FOUND = Error("NOTE_NOT_FOUND", "no existe la nota", 404)
+NOTE_PHOTO_NOT_FOUND = Error(
+    "NOTE_PHOTO_NOT_FOUND", "no existe la foto de la nota", 404
+)

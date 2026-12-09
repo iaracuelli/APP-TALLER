@@ -1,15 +1,18 @@
-// Router por hash: Inicio, Marcas, marca, carpeta y ficha de prenda.
+// Router por hash: Inicio, Marcas, marca, carpeta, ficha, Insumos y Notas.
 
 import { showArchivedView } from "./views/archived.js";
 import { showBrandsView } from "./views/brands.js";
 import { showBrandView, showFolderView } from "./views/folders.js";
 import { showGarmentView } from "./views/garment.js";
 import { showHomeView } from "./views/home.js";
+import { showNoteView, showNotesView } from "./views/notes.js";
+import { showSuppliesView } from "./views/supplies.js";
 import { errorView, newRouteToken, renderView, setShell } from "./ui.js";
 
 const GARMENT_ROUTE = /^#\/prendas\/(\d+)\/?$/;
 const FOLDER_ROUTE = /^#\/marcas\/(\d+)\/carpeta\/(\d+)\/?$/;
 const BRAND_ROUTE = /^#\/marcas\/(\d+)\/?$/;
+const NOTE_ROUTE = /^#\/notas\/(\d+)\/?$/;
 
 if (!window.location.hash) {
   window.history.replaceState(null, "", "#/");
@@ -46,6 +49,23 @@ async function handleRoute() {
 
   if (/^#\/archivadas\/?$/.test(hash)) {
     await showArchivedView(token);
+    return;
+  }
+
+  match = hash.match(NOTE_ROUTE);
+
+  if (match) {
+    await showNoteView(token, match[1]);
+    return;
+  }
+
+  if (/^#\/notas\/?$/.test(hash)) {
+    await showNotesView(token);
+    return;
+  }
+
+  if (/^#\/insumos\/?$/.test(hash)) {
+    await showSuppliesView(token);
     return;
   }
 

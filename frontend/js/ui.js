@@ -99,7 +99,12 @@ export function setShell({ title, back = null, active = null }) {
   backButton.hidden = !back;
   backButton.dataset.href = back || "";
 
-  for (const [id, key] of [["nav-home", "home"], ["nav-brands", "brands"]]) {
+  for (const [id, key] of [
+    ["nav-home", "home"],
+    ["nav-brands", "brands"],
+    ["nav-insumos", "insumos"],
+    ["nav-notas", "notas"],
+  ]) {
     const item = document.getElementById(id);
     const isActive = key === active;
     item.classList.toggle("is-active", isActive);
@@ -297,6 +302,25 @@ for (const dialog of document.querySelectorAll("dialog")) {
     }
   });
 }
+
+// La barra inferior se oculta mientras haya una hoja, un diálogo o el visor abierto.
+function syncBarWithDialogs() {
+  document.body.classList.toggle(
+    "dialog-open",
+    Boolean(document.querySelector("dialog[open]")),
+  );
+}
+
+const dialogObserver = new MutationObserver(syncBarWithDialogs);
+
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialogObserver.observe(dialog, {
+    attributes: true,
+    attributeFilter: ["open"],
+  });
+}
+
+syncBarWithDialogs();
 
 document.getElementById("back-button").addEventListener("click", (event) => {
   const href = event.currentTarget.dataset.href;

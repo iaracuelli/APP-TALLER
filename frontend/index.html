@@ -34,6 +34,21 @@
       </svg>
       <span>Marcas</span>
     </a>
+    <a href="#/insumos" id="nav-insumos" class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M6 8h12l-1 12H7L6 8z"></path>
+        <path d="M9 8V6a3 3 0 0 1 6 0v2"></path>
+      </svg>
+      <span>Insumos</span>
+    </a>
+    <a href="#/notas" id="nav-notas" class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M6 3h9l4 4v14H6z"></path>
+        <path d="M14 3v5h5"></path>
+        <path d="M9 12h6M9 16h6"></path>
+      </svg>
+      <span>Notas</span>
+    </a>
   </nav>
 
   <dialog id="brand-create-sheet" class="sheet" aria-labelledby="brand-create-title">
@@ -341,6 +356,58 @@
     </form>
   </dialog>
 
+  <dialog id="supply-create-sheet" class="sheet" aria-labelledby="supply-create-heading">
+    <form id="supply-create-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="supply-create-heading">Nuevo insumo</h2>
+      <p class="hint">La cantidad se escribe como la decís: «2 metros», «un poco», «3 botones».</p>
+
+      <div class="field">
+        <label for="supply-create-name">Nombre</label>
+        <input id="supply-create-name" name="name" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="supply-create-quantity">Cantidad</label>
+        <input id="supply-create-quantity" name="quantity" type="text" maxlength="40" required autocomplete="off">
+      </div>
+
+      <p id="supply-create-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Agregar insumo</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="note-create-sheet" class="sheet" aria-labelledby="note-create-heading">
+    <form id="note-create-form" class="sheet-body" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="note-create-heading">Nueva nota</h2>
+
+      <div class="field">
+        <label for="note-create-title">Título</label>
+        <input id="note-create-title" name="title" type="text" maxlength="80" required autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="note-create-text">Texto (opcional)</label>
+        <textarea id="note-create-text" name="text" rows="4" maxlength="2000"></textarea>
+      </div>
+
+      <input id="note-create-photos" class="file-input" type="file" accept="image/*" multiple aria-hidden="true" tabindex="-1">
+      <button type="button" id="note-create-photos-pick" class="add-button">Agregar fotos (opcional)</button>
+      <p class="hint">Hasta cinco fotos, con la cámara o la galería.</p>
+      <p id="note-create-photos-chosen" class="hint" hidden></p>
+
+      <p id="note-create-error" class="error" role="alert" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit">Crear nota</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="filters-sheet" class="sheet" aria-labelledby="filters-title">
     <div class="sheet-body">
       <div class="sheet-handle" aria-hidden="true"></div>
@@ -396,6 +463,7 @@
 
   <input id="photo-add-input" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
   <input id="photo-replace-input" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
+  <input id="note-photo-add-input" class="file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 

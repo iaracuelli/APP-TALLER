@@ -1,5 +1,7 @@
 """Tablas de la base."""
 
+from datetime import datetime, timezone
+
 from sqlalchemy import Index, text
 
 from backend.db import db
@@ -189,4 +191,63 @@ class Size(db.Model):
         db.UniqueConstraint(
             "garment_id", "value", name="uq_talle_prenda_value"
         ),
+    )
+
+
+class Supply(db.Model):
+    """Insumo de la lista única del taller (RF-1, RF-3, RF-43)."""
+
+    __tablename__ = "supply"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), nullable=False)
+    quantity = db.Column(db.String(40), nullable=False)
+    bought = db.Column(db.Boolean, nullable=False, default=False)
+    position = db.Column(db.Integer, nullable=False, default=1)
+
+    __table_args__ = (
+        db.CheckConstraint("position >= 1", name="ck_supply_position"),
+    )
+
+
+def _utcnow():
+    return datetime.now(timezone.utc)
+
+
+class Note(db.Model):
+    """Nota del taller con título, texto opcional y fotos propias (RF-16)."""
+
+    __tablename__ = "note"
+
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(80), nullable=False)
+    text = db.Column(db.Text, nullable=False, default="")
+    created_at = db.Column(
+        db.DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+
+    photos = db.relationship(
+        "NotePhoto",
+        back_populates="note",
+        cascade="all, delete-orphan",
+        order_by="NotePhoto.position, NotePhoto.id",
+    )
+
+
+class NotePhoto(db.Model):
+    """Foto de una nota; no comparte cupo ni conteos con `foto` (RF-16, RF-27)."""
+
+    __tablename__ = "note_photo"
+
+    id = db.Column(db.Integer, primary_key=True)
+    note_id = db.Column(
+        db.Integer, db.ForeignKey("note.id"), nullable=False, index=True
+    )
+    filename = db.Column(db.String(255), nullable=False, unique=True)
+    position = db.Column(db.Integer, nullable=False, default=1)
+
+    note = db.relationship("Note", back_populates="photos")
+
+    __table_args__ = (
+        db.CheckConstraint("position >= 1", name="ck_note_photo_position"),
     )
