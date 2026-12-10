@@ -13,6 +13,8 @@ const ICONS = {
   edit: '<path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path>',
   hanger: '<path d="M12 7a2 2 0 1 1 2-2"></path><path d="M12 7v2"></path><path d="M3 17l9-8 9 8H3z"></path>',
   archive: '<rect x="3" y="4" width="18" height="4" rx="1"></rect><path d="M5 8v12h14V8"></path><path d="M10 12h4"></path>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13"></path><circle cx="4" cy="6" r="1"></circle><circle cx="4" cy="12" r="1"></circle><circle cx="4" cy="18" r="1"></circle>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect>',
 };
 
 let routeToken = 0;
@@ -255,6 +257,7 @@ export function thumbnail(photo, alt, className = "", size = 56) {
         src: photo.url,
         alt,
         loading: "lazy",
+        decoding: "async",
         width: String(size),
         height: String(size),
       },
@@ -295,13 +298,146 @@ export function setBusy(button, busy) {
   button.toggleAttribute("aria-busy", busy);
 }
 
-export function parseSizes(raw) {
-  return String(raw)
-    .split(",")
-    .map((value) => value.trim())
-    .filter((value) => value !== "")
-    .map((value) => Number(value));
+const SIZE_SHORTCUTS = [85, 90, 95, 100, 105, 110, 115];
+const SIZE_ERROR = "El talle debe ser un entero positivo.";
+
+function parseSizeInput(raw) {
+  const text = String(raw ?? "").trim();
+  if (!/^\d+$/.test(text)) {
+    return null;
+  }
+  const value = Number(text);
+  return value > 0 ? value : null;
 }
+
+// Editor de talles de una ficha: campo + «Agregar», etiquetas quitables,
+// atajos 85 a 115 y «Talle único» excluyente (RF-64, RF-65).
+export function bindSizeEditor(root) {
+  const input = root.querySelector("[data-size-input]");
+  const addButton = root.querySelector("[data-size-add]");
+  const tags = root.querySelector("[data-size-tags]");
+  const shortcuts = root.querySelector("[data-size-shortcuts]");
+  const unique = root.querySelector("[data-size-unique]");
+  const hint = root.querySelector("[data-size-hint]");
+  const errorBox = root.querySelector("[data-size-error]");
+
+  let values = [];
+  let mode = "numeric";
+
+  const clearSizeError = () => {
+    errorBox.textContent = "";
+    errorBox.hidden = true;
+  };
+
+  const showSizeError = (message) => {
+    errorBox.textContent = message;
+    errorBox.hidden = false;
+  };
+
+  function renderTags() {
+    tags.replaceChildren(
+      ...values.map((value) =>
+        el("span", { className: "size-tag" }, [
+          el("span", { text: String(value) }),
+          el("button", {
+            className: "size-tag-remove",
+            attrs: {
+              type: "button",
+              "aria-label": `Quitar el talle ${value}`,
+            },
+            text: "×",
+            onClick: () => {
+              values = values.filter((current) => current !== value);
+              renderTags();
+            },
+          }),
+        ]),
+      ),
+    );
+  }
+
+  function addSize(value) {
+    if (mode !== "numeric") {
+      return;
+    }
+    if (!values.includes(value)) {
+      values = [...values, value].sort((a, b) => a - b);
+      renderTags();
+    }
+    clearSizeError();
+  }
+
+  function addFromInput() {
+    const value = parseSizeInput(input.value);
+    if (value === null) {
+      showSizeError(SIZE_ERROR);
+      return;
+    }
+    addSize(value);
+    input.value = "";
+    input.focus();
+  }
+
+  const shortcutButtons = SIZE_SHORTCUTS.map((value) =>
+    el("button", {
+      className: "size-shortcut",
+      attrs: { type: "button" },
+      text: String(value),
+      onClick: () => addSize(value),
+    }),
+  );
+  shortcuts.replaceChildren(...shortcutButtons);
+
+  function applyMode() {
+    unique.checked = mode === "unique";
+    if (mode === "unique") {
+      values = [];
+    }
+    renderTags();
+    const disabled = mode === "unique";
+    input.disabled = disabled;
+    addButton.disabled = disabled;
+    for (const button of shortcutButtons) {
+      button.disabled = disabled;
+    }
+    hint.textContent = disabled
+      ? "Un talle único no lleva talles numéricos."
+      : "Escribí un número y tocá «Agregar». Los atajos solo agregan.";
+  }
+
+  addButton.addEventListener("click", addFromInput);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addFromInput();
+    }
+  });
+  unique.addEventListener("change", () => {
+    mode = unique.checked ? "unique" : "numeric";
+    applyMode();
+    clearSizeError();
+  });
+
+  return {
+    set(sizes = [], nextMode = "numeric") {
+      values = [...sizes]
+        .filter((value) => Number.isInteger(value) && value > 0)
+        .sort((a, b) => a - b);
+      mode = nextMode === "unique" ? "unique" : "numeric";
+      input.value = "";
+      applyMode();
+      clearSizeError();
+    },
+    mode: () => mode,
+    values: () => [...values],
+    payload() {
+      return mode === "unique"
+        ? { sizeMode: "unique" }
+        : { talles: [...values], sizeMode: "numeric" };
+    },
+  };
+}
+
 
 export function confirmAction({
   title,

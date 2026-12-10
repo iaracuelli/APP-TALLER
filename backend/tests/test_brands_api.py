@@ -1,6 +1,9 @@
+from pathlib import Path
+
 import pytest
 
-from backend.models import Stock
+from backend.db import db
+from backend.models import Photo, Stock, Variant
 
 
 def create_brand(client, name, brand_type="propia"):
@@ -33,6 +36,38 @@ def save_stock(client, garment_id, *, talle, cantidad):
     )
     assert response.status_code == 200, response.get_json()
     return response.get_json()
+
+
+def seed_variant(app, garment_id, name, *, filename=None):
+    with app.app_context():
+        variant = Variant(garment_id=garment_id, name=name, name_key=name.lower())
+        db.session.add(variant)
+        db.session.flush()
+        if filename is not None:
+            (Path(app.config["UPLOAD_FOLDER"]) / filename).write_bytes(b"foto")
+            db.session.add(
+                Photo(
+                    garment_id=None,
+                    variant_id=variant.id,
+                    filename=filename,
+                    position=1,
+                )
+            )
+        db.session.commit()
+
+
+def seed_garment_photo(app, garment_id, filename):
+    with app.app_context():
+        (Path(app.config["UPLOAD_FOLDER"]) / filename).write_bytes(b"foto")
+        db.session.add(
+            Photo(
+                garment_id=garment_id,
+                variant_id=None,
+                filename=filename,
+                position=1,
+            )
+        )
+        db.session.commit()
 
 
 def test_create_own_and_third_party_brands(client):
@@ -273,3 +308,40 @@ def test_brand_responses_do_not_expose_author_or_history(client):
         assert set(brand) == {"id", "name", "type"}
         assert "author" not in brand
         assert "history" not in brand
+
+
+def test_brand_deletion_counts_ignored_variants_as_photos_only(client, app):
+    brand = create_brand(client, "Terceros", "terceros")
+    folder = create_folder(client, "Ajenos", brand_id=brand["id"])
+    garment = create_garment(client, "Blusa", folder["id"])
+    seed_variant(app, garment["id"], "Rojo", filename="rojo.jpg")
+    seed_variant(app, garment["id"], "Azul")
+    seed_garment_photo(app, garment["id"], "una.jpg")
+    seed_garment_photo(app, garment["id"], "dos.jpg")
+
+    preview = client.get(f"/api/brands/{brand['id']}/deletion-preview")
+    refused = client.delete(f"/api/brands/{brand['id']}")
+
+    expected = {
+        "folders": 1,
+        "garments": 1,
+        "variants": 0,
+        "photos": 3,
+        "stock": 0,
+    }
+    assert preview.status_code == 200
+    assert preview.get_json()["counts"] == expected
+    assert refused.status_code == 409
+    assert refused.get_json()["counts"] == expected
+    with app.app_context():
+        assert Variant.query.count() == 2
+        assert Photo.query.count() == 3
+
+    deleted = client.delete(f"/api/brands/{brand['id']}?confirm=true")
+
+    assert deleted.status_code == 200
+    with app.app_context():
+        assert Variant.query.count() == 0
+        assert Photo.query.count() == 0
+    assert set(Path(app.config["UPLOAD_FOLDER"]).iterdir()) == set()
+    assert client.get("/api/brands").get_json()["brands"] == []

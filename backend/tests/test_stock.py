@@ -133,10 +133,98 @@ def test_removed_sizes_returns_only_the_sizes_the_patch_removes():
     assert stock.removed_sizes([], [90]) == []
 
 
-def test_move_to_third_party_error_only_blocks_garments_with_stock():
+def test_move_to_third_party_error_blocks_stock_or_stored_variants():
     assert (
-        stock.move_to_third_party_error("prenda", 2)
+        stock.move_to_third_party_error("prenda", 2, False)
         == errors.STOCK_TO_THIRD_PARTY
     )
-    assert stock.move_to_third_party_error("prenda", 0) is None
-    assert stock.move_to_third_party_error("conjunto", 5) is None
+    assert (
+        stock.move_to_third_party_error("prenda", 0, True)
+        == errors.STOCK_TO_THIRD_PARTY
+    )
+    assert stock.move_to_third_party_error("prenda", 0, False) is None
+    assert stock.move_to_third_party_error("conjunto", 5, False) is None
+
+
+def test_move_from_third_party_error_blocks_stored_variants_going_to_an_own_brand():
+    assert (
+        stock.move_from_third_party_error("prenda", 1, "propia")
+        == errors.THIRD_PARTY_VARIANTS
+    )
+    assert stock.move_from_third_party_error("prenda", 0, "propia") is None
+    assert stock.move_from_third_party_error("prenda", 2, "terceros") is None
+    assert stock.move_from_third_party_error("conjunto", 2, "propia") is None
+
+
+def test_move_from_third_party_error_blocks_any_stored_row_even_in_zero():
+    # `has_stock_rows` indica que existe al menos una fila, aunque su cantidad sea 0.
+    assert (
+        stock.move_from_third_party_error(
+            "prenda", 0, "propia", has_stock_rows=True
+        )
+        == errors.THIRD_PARTY_STOCK
+    )
+    assert (
+        stock.move_from_third_party_error("prenda", 0, "propia", has_stock_rows=False)
+        is None
+    )
+    # Las variantes guardadas tienen prioridad en el mensaje.
+    assert (
+        stock.move_from_third_party_error(
+            "prenda", 1, "propia", has_stock_rows=True
+        )
+        == errors.THIRD_PARTY_VARIANTS
+    )
+    assert (
+        stock.move_from_third_party_error("prenda", 0, "terceros", has_stock_rows=True)
+        is None
+    )
+    assert (
+        stock.move_from_third_party_error(
+            "conjunto", 0, "propia", has_stock_rows=True
+        )
+        is None
+    )
+
+
+def test_unique_talle_is_zero_and_is_not_a_numeric_size():
+    assert stock.UNIQUE_TALLE == 0
+
+
+def test_loss_for_mode_sums_every_row_including_unvariant_and_unique():
+    rows = [
+        row(2, variant_id=1, talle=stock.UNIQUE_TALLE),
+        row(3, variant_id=1, talle=90),
+        row(4, variant_id=None, talle=95),
+        row(5, variant_id=None, talle=stock.UNIQUE_TALLE),
+    ]
+
+    assert stock.loss_for_mode(rows) == 14
+    assert stock.loss_for_mode([]) == 0
+
+
+def test_mode_change_plan_reports_the_loss_and_deletes_the_whole_previous_mode():
+    rows = [
+        row(2, variant_id=1, talle=stock.UNIQUE_TALLE),
+        row(4, variant_id=None, talle=stock.UNIQUE_TALLE),
+    ]
+
+    plan = stock.mode_change_plan(rows)
+
+    assert plan["loss"] == 6
+    assert plan["delete_stock"] is True
+    assert plan["delete_sizes"] is True
+    assert plan["remove_unique"] is True
+    assert stock.mode_change_plan([]) == {
+        "loss": 0,
+        "delete_stock": True,
+        "delete_sizes": True,
+        "remove_unique": False,
+    }
+
+
+def test_mode_change_plan_with_numeric_rows_does_not_report_the_unique_column():
+    plan = stock.mode_change_plan([row(3, talle=90), row(2, talle=95)])
+
+    assert plan["loss"] == 5
+    assert plan["remove_unique"] is False

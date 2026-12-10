@@ -69,10 +69,19 @@ class Garment(db.Model):
         db.Integer, db.ForeignKey("carpeta.id"), nullable=False, index=True
     )
     archived = db.Column(db.Boolean, nullable=False, default=False)
+    size_mode = db.Column(
+        db.String(10),
+        nullable=False,
+        default="numeric",
+        server_default="numeric",
+    )
 
     __table_args__ = (
         db.CheckConstraint(
             "kind IN ('prenda', 'conjunto')", name="ck_prenda_kind"
+        ),
+        db.CheckConstraint(
+            "size_mode IN ('numeric', 'unique')", name="ck_prenda_size_mode"
         ),
     )
 
@@ -101,6 +110,8 @@ class Stock(db.Model):
 
     `variante_key` vale 0 para la fila «Sin variante»; si hay variante, es su id.
     Así el índice único controla los dos casos aunque `variante_id` sea NULL.
+    En una prenda de talle único, la columna «Único» se guarda con `talle = 0`
+    (`stock.UNIQUE_TALLE`); los talles numéricos son positivos y nunca chocan.
     """
 
     __tablename__ = "stock"

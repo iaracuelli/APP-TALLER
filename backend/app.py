@@ -2,7 +2,7 @@ from datetime import timezone
 from pathlib import Path
 
 from flask import Flask, current_app, jsonify, request, send_from_directory
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from sqlalchemy.exc import IntegrityError
 
 from backend.config import FRONTEND_DIR, Config
@@ -200,6 +200,41 @@ def _garment_variants(garment_id) -> list[Variant]:
     return Variant.query.filter_by(garment_id=garment_id).order_by(Variant.id).all()
 
 
+def _garment_brand_type(garment: Garment):
+    """Tipo de la marca de la carpeta de la prenda, única fuente de verdad (RF-26)."""
+    folder = db.session.get(Folder, garment.folder_id)
+    if folder is None:
+        return None
+    brand = db.session.get(Brand, folder.brand_id)
+    return brand.type if brand is not None else None
+
+
+def _visible_variants(garment: Garment, brand: Brand) -> list[Variant]:
+    """Variantes que la app muestra: solo en marcas propias (RF-26).
+
+    Las filas guardadas en una marca de terceros se conservan para no borrar
+    datos, pero la ficha, los conteos, los filtros y el stock las ignoran.
+    """
+    if brand is None or brand.type != "propia":
+        return []
+    return _garment_variants(garment.id)
+
+
+def _own_garment_ids(garment_ids) -> set[int]:
+    """Ids de las prendas cuya marca es propia, en una sola consulta (RF-26)."""
+    if not garment_ids:
+        return set()
+    rows = (
+        db.session.query(Garment.id)
+        .join(Folder, Folder.id == Garment.folder_id)
+        .join(Brand, Brand.id == Folder.brand_id)
+        .filter(Garment.id.in_(garment_ids), Brand.type == "propia")
+        .all()
+    )
+    return {garment_id for (garment_id,) in rows}
+
+
+
 def _variants_for_garments(garment_ids) -> list[Variant]:
     if not garment_ids:
         return []
@@ -290,8 +325,8 @@ def _variant_json(variant: Variant, photo=None) -> dict:
     }
 
 
-def _variants_json(garment_id) -> list[dict]:
-    variants = _garment_variants(garment_id)
+def _variants_json(garment: Garment, brand: Brand) -> list[dict]:
+    variants = _visible_variants(garment, brand)
     photo_map = _variant_photo_map([variant.id for variant in variants])
     return [
         _variant_json(variant, photo_map.get(variant.id))
@@ -331,7 +366,11 @@ def _remove_photo_file(filename) -> bool:
 
 
 def _brand_counts(brand: Brand) -> dict:
-    """Conteos de lo que se borra con la marca, stock incluido (RF-4, RF-30)."""
+    """Conteos de lo que se borra con la marca, stock incluido (RF-4, RF-30).
+
+    Las variantes ignoradas de una marca de terceros no suman como variantes,
+    pero sus fotos sí se cuentan porque también se borran (RF-35).
+    """
     folders = _brand_folders(brand.id)
     garments = _garments_in_folders([folder.id for folder in folders])
     garment_ids = [garment.id for garment in garments]
@@ -345,6 +384,10 @@ def _brand_counts(brand: Brand) -> dict:
         _variant_dicts(variants),
         _photo_dicts(photos_),
     )
+    if brand.type != "propia":
+        # Las filas se conservan para que sus fotos cuenten, pero la app las
+        # ignora: no suman como variantes en el aviso de borrado (RF-26, RF-35).
+        counts["variants"] = 0
     counts["stock"] = _stock_loss_for_garments(garment_ids)
     return counts
 
@@ -423,6 +466,7 @@ def _folder_map(folders) -> dict:
 
 def _folder_counts(folder: Folder) -> dict:
     """Conteos de borrar una carpeta y todo su subárbol, stock incluido (RF-14, RF-30)."""
+    brand = db.session.get(Brand, folder.brand_id)
     folders = _brand_folders(folder.brand_id)
     affected = [folder.id, *tree.subtree_ids(folder.id, _children_map(folders))]
     garments = _garments_in_folders(affected)
@@ -438,6 +482,10 @@ def _folder_counts(folder: Folder) -> dict:
         _photo_dicts(photos_),
         root_id=folder.id,
     )
+    if brand is None or brand.type != "propia":
+        # El conteo de fotos necesita los ids de variante; el de variantes no
+        # las incluye porque la app las ignora (RF-26, RF-35).
+        counts["variants"] = 0
     counts["stock"] = _stock_loss_for_garments(garment_ids)
     return counts
 
@@ -498,12 +546,22 @@ def _stock_rows_by_garment(garment_ids) -> dict[int, list[dict]]:
 
 
 def _stock_loss_for_garments(garment_ids) -> int:
-    """Unidades que se pierden al borrar esas prendas, archivadas incluidas (RF-30)."""
-    return stock.loss_for_garments(_stock_rows_by_garment(garment_ids))
+    """Unidades que se pierden al borrar esas prendas, archivadas incluidas (RF-30).
+
+    Las filas sembradas en una prenda de terceros no cuentan: su stock se
+    ignora igual que en la ficha y en las listas (RF-1, RF-20 de la 002).
+    """
+    own_ids = _own_garment_ids(garment_ids)
+    return stock.loss_for_garments(_stock_rows_by_garment(own_ids))
 
 
 def _stock_total_for_garment(garment_id) -> int:
     return stock.total(_stock_rows_json(_stock_rows(garment_id)))
+
+
+def _stock_has_rows_for_garment(garment_id) -> bool:
+    """True si hay al menos una fila guardada, aunque su cantidad sea 0."""
+    return Stock.query.filter_by(prenda_id=garment_id).first() is not None
 
 
 def _stock_summary(rows) -> dict:
@@ -650,6 +708,7 @@ def _garment_json(
         "fabric": garment.fabric,
         "folder_id": garment.folder_id,
         "archived": garment.archived,
+        "size_mode": garment.size_mode or "numeric",
         "talles": list(talles or []),
         "photos": [_photo_json(photo) for photo in (photos_ or [])],
         "variants": list(variants or []),
@@ -658,15 +717,20 @@ def _garment_json(
 
 
 def _garment_counts(garment: Garment) -> dict:
-    """Variantes, fotos y stock que se borran con la prenda (RF-29, RF-35)."""
-    variants = _garment_variants(garment.id)
+    """Variantes, fotos y stock que se borran con la prenda (RF-29, RF-35).
+
+    En una marca de terceros las variantes guardadas no suman al conteo, pero
+    sus fotos sí, porque se borran igual (RF-26, RF-35).
+    """
+    stored_variants = _garment_variants(garment.id)
     photos_ = _garment_photos(garment.id) + _photos_for_variants(
-        [variant.id for variant in variants]
+        [variant.id for variant in stored_variants]
     )
+    own = _garment_brand_type(garment) == "propia"
     return {
-        "variants": len(variants),
+        "variants": len(stored_variants) if own else 0,
         "photos": len(photos_),
-        "stock": _stock_total_for_garment(garment.id),
+        "stock": _stock_total_for_garment(garment.id) if own else 0,
     }
 
 
@@ -740,12 +804,22 @@ def _search_filters():
     for parameter, key in (
         ("brand", "brands"),
         ("folder", "folders"),
-        ("size", "sizes"),
     ):
         values = _search_int_values(parameter)
         if values is None:
             return None, errors.SEARCH_INVALID_FILTER
         filters[key] = values
+
+    sizes_values = []
+    for raw in request.args.getlist("size"):
+        if raw.strip().lower() == search.UNIQUE_SIZE:
+            sizes_values.append(search.UNIQUE_SIZE)
+            continue
+        try:
+            sizes_values.append(int(raw))
+        except (TypeError, ValueError):
+            return None, errors.SEARCH_INVALID_FILTER
+    filters["sizes"] = sizes_values
 
     brand_types = request.args.getlist("brand_type")
     if any(value not in BRAND_TYPES for value in brand_types):
@@ -773,6 +847,17 @@ def _search_photo(photo, garment_name) -> dict:
 def _garment_text(raw) -> str:
     """Descripción o tela tal cual se escribió; vacía si no es texto."""
     return raw if isinstance(raw, str) else ""
+
+
+def _has_size_values(raw) -> bool:
+    """Indica si el pedido trae al menos un talle, sin validarlo todavía."""
+    if raw is None:
+        return False
+    if isinstance(raw, str):
+        return raw.strip() != ""
+    if isinstance(raw, (list, tuple)):
+        return len(raw) > 0
+    return True
 
 
 def _deletion_order(root_ids, folders) -> list[int]:
@@ -919,6 +1004,29 @@ def _store_uploaded_photo():
     return filename, destination, None
 
 
+def _migrate_schema():
+    """Agrega `prenda.size_mode` a las bases creadas antes de T14 (RNF-3).
+
+    `create_all` crea tablas que faltan, pero no agrega columnas a una tabla
+    existente. La migración es idempotente y se ejecuta antes de cualquier
+    consulta; si el `ALTER` falla, el arranque falla entero en vez de dejar la
+    app a medio camino.
+    """
+    with db.engine.begin() as connection:
+        columns = {
+            row[1]
+            for row in connection.execute(text("PRAGMA table_info(prenda)"))
+        }
+        if not columns or "size_mode" in columns:
+            return
+        connection.execute(
+            text(
+                "ALTER TABLE prenda ADD COLUMN size_mode VARCHAR(10) "
+                "NOT NULL DEFAULT 'numeric'"
+            )
+        )
+
+
 def create_app(config=None):
     """Crea la app Flask con la base, la carpeta de subidas y el frontend."""
     app = Flask(__name__, static_folder=str(FRONTEND_DIR), static_url_path="")
@@ -930,7 +1038,9 @@ def create_app(config=None):
 
     db.init_app(app)
     with app.app_context():
-        # create_all solo crea las tablas que faltan; no borra datos existentes.
+        # Migración explícita antes de consultar el modelo y, después, las
+        # tablas que falten. Ninguna de las dos borra datos existentes.
+        _migrate_schema()
         db.create_all()
 
     @app.errorhandler(405)
@@ -1276,7 +1386,14 @@ def create_app(config=None):
             return _error_response(result)
         name, key = result
 
-        talles = sizes.normalize(payload.get("talles", payload.get("sizes", [])))
+        size_mode = sizes.normalize_mode(payload.get("size_mode"))
+        if isinstance(size_mode, errors.Error):
+            return _error_response(size_mode)
+        raw_talles = payload.get("talles", payload.get("sizes", []))
+        if size_mode == "unique" and _has_size_values(raw_talles):
+            return _error_response(errors.SIZES_ON_UNIQUE)
+
+        talles = sizes.normalize(raw_talles)
         if isinstance(talles, errors.Error):
             return _error_response(talles)
 
@@ -1288,6 +1405,7 @@ def create_app(config=None):
             fabric=_garment_text(payload.get("fabric")),
             folder_id=folder_id,
             archived=False,
+            size_mode=size_mode,
         )
         db.session.add(garment)
         db.session.flush()
@@ -1312,6 +1430,8 @@ def create_app(config=None):
     def create_set():
         if _field_present("talles") or _field_present("sizes"):
             return _error_response(errors.SET_TALLES)
+        if _field_present("size_mode"):
+            return _error_response(errors.SET_SIZE_MODE)
         if _field_present("variants"):
             return _error_response(errors.SET_VARIANTS)
 
@@ -1428,7 +1548,7 @@ def create_app(config=None):
         return jsonify(
             {
                 "garment": _garment_json(
-                    garment, talles, photos_, _variants_json(garment.id), pieces
+                    garment, talles, photos_, _variants_json(garment, brand), pieces
                 ),
                 "brand": _brand_json(brand),
                 "folder": _folder_json(folder),
@@ -1457,11 +1577,12 @@ def create_app(config=None):
 
         talle = payload.get("talle")
         talles = _garment_talles([garment.id]).get(garment.id, [])
-        if (
-            isinstance(talle, bool)
-            or not isinstance(talle, int)
-            or talle not in talles
-        ):
+        if isinstance(talle, bool) or not isinstance(talle, int):
+            return _error_response(errors.STOCK_UNKNOWN_SIZE)
+        if garment.size_mode == "unique":
+            if talle != stock.UNIQUE_TALLE:
+                return _error_response(errors.STOCK_UNKNOWN_SIZE)
+        elif talle not in talles:
             return _error_response(errors.STOCK_UNKNOWN_SIZE)
 
         raw_variant_id = payload.get("variant_id")
@@ -1549,6 +1670,8 @@ def create_app(config=None):
         if garment.kind == "conjunto":
             if "talles" in payload or "sizes" in payload:
                 return _error_response(errors.SET_TALLES)
+            if "size_mode" in payload:
+                return _error_response(errors.SET_SIZE_MODE)
             if "variants" in payload:
                 return _error_response(errors.SET_VARIANTS)
             if "fabric" in payload:
@@ -1564,13 +1687,26 @@ def create_app(config=None):
         target_folder = db.session.get(Folder, target_folder_id)
         if target_folder is None:
             return _error_response(errors.FOLDER_NOT_FOUND)
+        target_brand = db.session.get(Brand, target_folder.brand_id)
 
         if garment.kind == "prenda":
-            target_brand = db.session.get(Brand, target_folder.brand_id)
-            move_error = stock.move_to_third_party_error(
-                garment.kind, _stock_total_for_garment(garment.id)
-            )
-            if target_brand.type != "propia" and move_error is not None:
+            source_type = _garment_brand_type(garment)
+            stored_variants = len(_garment_variants(garment.id))
+            move_error = None
+            if source_type == "propia" and target_brand.type != "propia":
+                move_error = stock.move_to_third_party_error(
+                    garment.kind,
+                    _stock_total_for_garment(garment.id),
+                    stored_variants > 0,
+                )
+            elif source_type != "propia" and target_brand.type == "propia":
+                move_error = stock.move_from_third_party_error(
+                    garment.kind,
+                    stored_variants,
+                    target_brand.type,
+                    _stock_has_rows_for_garment(garment.id),
+                )
+            if move_error is not None:
                 return _error_response(move_error)
 
         name, key = garment.name, garment.name_key
@@ -1580,22 +1716,49 @@ def create_app(config=None):
                 return _error_response(result)
             name, key = result
 
+        new_mode = garment.size_mode or "numeric"
+        mode_changed = False
+        if garment.kind == "prenda" and "size_mode" in payload:
+            parsed_mode = sizes.normalize_mode(payload.get("size_mode"))
+            if isinstance(parsed_mode, errors.Error):
+                return _error_response(parsed_mode)
+            new_mode = parsed_mode
+            mode_changed = new_mode != (garment.size_mode or "numeric")
+            if mode_changed:
+                plan = stock.mode_change_plan(
+                    _stock_rows_json(_stock_rows(garment.id))
+                )
+                if not _is_confirmed(request.args.get("confirm")):
+                    return _error_response(
+                        errors.CONFIRMATION_REQUIRED,
+                        counts={"stock": plan["loss"]},
+                    )
+
         talles = None
         removed_sizes = []
-        if "talles" in payload or "sizes" in payload:
+        if mode_changed:
+            # El cambio de modo siempre deja la ficha sin talles: los del mismo
+            # pedido se ignoran (RF-66).
+            pass
+        elif "talles" in payload or "sizes" in payload:
             raw_sizes = payload.get("talles", payload.get("sizes"))
-            talles = sizes.normalize(raw_sizes)
-            if isinstance(talles, errors.Error):
-                return _error_response(talles)
-            current_sizes = _garment_talles([garment.id]).get(garment.id, [])
-            removed_sizes = stock.removed_sizes(current_sizes, talles)
-            loss = stock.loss_for_sizes(
-                _stock_rows_json(_stock_rows(garment.id)), removed_sizes
-            )
-            if loss > 0 and not _is_confirmed(request.args.get("confirm")):
-                return _error_response(
-                    errors.CONFIRMATION_REQUIRED, counts={"stock": loss}
+            if new_mode == "unique":
+                if _has_size_values(raw_sizes):
+                    return _error_response(errors.SIZES_ON_UNIQUE)
+                talles = []
+            else:
+                talles = sizes.normalize(raw_sizes)
+                if isinstance(talles, errors.Error):
+                    return _error_response(talles)
+                current_sizes = _garment_talles([garment.id]).get(garment.id, [])
+                removed_sizes = stock.removed_sizes(current_sizes, talles)
+                loss = stock.loss_for_sizes(
+                    _stock_rows_json(_stock_rows(garment.id)), removed_sizes
                 )
+                if loss > 0 and not _is_confirmed(request.args.get("confirm")):
+                    return _error_response(
+                        errors.CONFIRMATION_REQUIRED, counts={"stock": loss}
+                    )
 
         garment.name = name
         garment.name_key = key
@@ -1605,7 +1768,15 @@ def create_app(config=None):
         if "fabric" in payload:
             garment.fabric = _garment_text(payload.get("fabric"))
 
-        if talles is not None:
+        if mode_changed:
+            Stock.query.filter(Stock.prenda_id == garment.id).delete(
+                synchronize_session=False
+            )
+            Size.query.filter_by(garment_id=garment.id).delete(
+                synchronize_session=False
+            )
+            garment.size_mode = new_mode
+        elif talles is not None:
             if removed_sizes:
                 Stock.query.filter(
                     Stock.prenda_id == garment.id,
@@ -1625,7 +1796,7 @@ def create_app(config=None):
                 "garment": _garment_json(
                     garment,
                     current,
-                    variants=_variants_json(garment.id),
+                    variants=_variants_json(garment, target_brand),
                     pieces=pieces,
                 )
             }
@@ -1742,9 +1913,14 @@ def create_app(config=None):
         }
         stock_summaries = _stock_summaries(garments, brand_types)
 
+        own_garment_ids = [
+            garment.id
+            for garment in garments
+            if brand_types.get(garment.folder_id) == "propia"
+        ]
         variants = [
             {"id": variant.id, "garment_id": variant.garment_id, "name": variant.name}
-            for variant in _variants_for_garments(garment_ids)
+            for variant in _variants_for_garments(own_garment_ids)
         ]
         sizes = (
             [
@@ -1772,6 +1948,7 @@ def create_app(config=None):
                         "fabric": garment.fabric,
                         "folder_id": garment.folder_id,
                         "archived": garment.archived,
+                        "size_mode": garment.size_mode or "numeric",
                     }
                     for garment in garments
                 ],
@@ -1986,6 +2163,8 @@ def create_app(config=None):
             return error
         if garment.kind != "prenda":
             return _error_response(errors.VARIANT_ON_SET)
+        if _garment_brand_type(garment) != "propia":
+            return _error_response(errors.VARIANT_ON_THIRD_PARTY)
 
         existing_keys = {
             variant.name_key for variant in _garment_variants(garment.id)
@@ -2035,6 +2214,9 @@ def create_app(config=None):
         variant = db.session.get(Variant, variant_id)
         if variant is None:
             return _error_response(errors.VARIANT_NOT_FOUND)
+        garment = db.session.get(Garment, variant.garment_id)
+        if garment is None or _garment_brand_type(garment) != "propia":
+            return _error_response(errors.VARIANT_ON_THIRD_PARTY)
 
         name, key = variant.name, variant.name_key
         if _field_present("name"):
@@ -2102,6 +2284,9 @@ def create_app(config=None):
         variant = db.session.get(Variant, variant_id)
         if variant is None:
             return _error_response(errors.VARIANT_NOT_FOUND)
+        garment = db.session.get(Garment, variant.garment_id)
+        if garment is None or _garment_brand_type(garment) != "propia":
+            return _error_response(errors.VARIANT_ON_THIRD_PARTY)
         return jsonify({"counts": _variant_counts(variant)})
 
     @app.delete("/api/variants/<int:variant_id>")
@@ -2109,6 +2294,9 @@ def create_app(config=None):
         variant = db.session.get(Variant, variant_id)
         if variant is None:
             return _error_response(errors.VARIANT_NOT_FOUND)
+        garment = db.session.get(Garment, variant.garment_id)
+        if garment is None or _garment_brand_type(garment) != "propia":
+            return _error_response(errors.VARIANT_ON_THIRD_PARTY)
 
         counts = _variant_counts(variant)
         if not _is_confirmed(request.args.get("confirm")):

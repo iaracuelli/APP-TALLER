@@ -176,9 +176,20 @@
         <input id="garment-create-fabric" name="fabric" type="text" autocomplete="off">
       </div>
 
-      <div class="field">
-        <label for="garment-create-sizes">Talles (opcional, separados por coma)</label>
-        <input id="garment-create-sizes" name="talles" type="text" inputmode="numeric" placeholder="85, 90, 95" autocomplete="off">
+      <div class="field size-editor" data-size-editor="garment-create">
+        <span class="field-label" id="garment-create-sizes-label">Talles (opcional)</span>
+        <div class="size-entry">
+          <input id="garment-create-size-input" name="size-input" data-size-input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Ej.: 90" aria-labelledby="garment-create-sizes-label">
+          <button type="button" class="secondary" data-size-add>Agregar</button>
+        </div>
+        <div class="size-tags" data-size-tags aria-label="Talles cargados"></div>
+        <div class="size-shortcuts" data-size-shortcuts role="group" aria-label="Atajos de talles"></div>
+        <label class="choice size-mode-choice">
+          <input id="garment-create-unique" name="size-mode" type="checkbox" data-size-unique>
+          <span><strong>Talle único</strong></span>
+        </label>
+        <p class="hint" data-size-hint>Escribí un número y tocá «Agregar». Los atajos solo agregan.</p>
+        <p class="error" data-size-error role="alert" hidden></p>
       </div>
 
       <p id="garment-create-error" class="error" role="alert" hidden></p>
@@ -209,9 +220,20 @@
         <input id="garment-edit-fabric" name="fabric" type="text" autocomplete="off">
       </div>
 
-      <div class="field">
-        <label for="garment-edit-sizes">Talles (separados por coma)</label>
-        <input id="garment-edit-sizes" name="talles" type="text" inputmode="numeric" placeholder="85, 90, 95" autocomplete="off">
+      <div class="field size-editor" data-size-editor="garment-edit">
+        <span class="field-label" id="garment-edit-sizes-label">Talles</span>
+        <div class="size-entry">
+          <input id="garment-edit-size-input" name="size-input" data-size-input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Ej.: 90" aria-labelledby="garment-edit-sizes-label">
+          <button type="button" class="secondary" data-size-add>Agregar</button>
+        </div>
+        <div class="size-tags" data-size-tags aria-label="Talles cargados"></div>
+        <div class="size-shortcuts" data-size-shortcuts role="group" aria-label="Atajos de talles"></div>
+        <label class="choice size-mode-choice">
+          <input id="garment-edit-unique" name="size-mode" type="checkbox" data-size-unique>
+          <span><strong>Talle único</strong></span>
+        </label>
+        <p class="hint" data-size-hint>Escribí un número y tocá «Agregar». Los atajos solo agregan.</p>
+        <p class="error" data-size-error role="alert" hidden></p>
       </div>
 
       <div class="field">

@@ -20,6 +20,7 @@ import { invalidateAll, loadGarment } from "../data.js";
 import { openPhotoViewer } from "../photo-viewer.js";
 import { renderMemberships, renderSetPieces } from "./sets.js";
 import {
+  bindSizeEditor,
   bindPhotoPicker,
   clearError,
   clickPhotoInput,
@@ -31,7 +32,6 @@ import {
   icon,
   isRouteActive,
   loadingView,
-  parseSizes,
   photoChoiceButtons,
   pickedPhoto,
   renderView,
@@ -49,6 +49,12 @@ let activeToken = 0;
 let data = null;
 let replaceTarget = null;
 let variantEditTarget = null;
+const editSizeEditor = bindSizeEditor(
+  document.querySelector('[data-size-editor="garment-edit"]'),
+);
+
+// La columna «Único» viaja con `talle = 0` (stock.UNIQUE_TALLE en el backend).
+const UNIQUE_TALLE = 0;
 
 function kindLabel(kind) {
   return kind === "conjunto" ? "Conjunto" : "Prenda";
@@ -337,6 +343,7 @@ function refreshStock(stock, garmentId) {
 function stockCell(garment, row, size, quantity, errorBox) {
   let saved = quantity;
   let requestId = 0;
+  const sizeName = size === UNIQUE_TALLE ? "Único" : `talle ${size}`;
 
   const input = el("input", {
     className: "stock-input",
@@ -346,7 +353,7 @@ function stockCell(garment, row, size, quantity, errorBox) {
       autocomplete: "off",
       name: `stock-${row.id ?? "sin-variante"}-${size}`,
       value: String(quantity),
-      "aria-label": `Cantidad de ${row.name} en talle ${size}`,
+      "aria-label": `Cantidad de ${row.name} en ${sizeName}`,
     },
   });
 
@@ -397,7 +404,7 @@ function stockCell(garment, row, size, quantity, errorBox) {
         className: "stock-step",
         attrs: {
           type: "button",
-          "aria-label": `Restar uno a ${row.name} en talle ${size}`,
+          "aria-label": `Restar uno a ${row.name} en ${sizeName}`,
         },
         text: "−",
         onClick: () => step(-1),
@@ -407,7 +414,7 @@ function stockCell(garment, row, size, quantity, errorBox) {
         className: "stock-step",
         attrs: {
           type: "button",
-          "aria-label": `Sumar uno a ${row.name} en talle ${size}`,
+          "aria-label": `Sumar uno a ${row.name} en ${sizeName}`,
         },
         text: "+",
         onClick: () => step(1),
@@ -422,7 +429,10 @@ function stockTable(garment, rows, sizes, quantities, errorBox) {
       el("tr", {}, [
         el("th", { attrs: { scope: "col" }, text: "Variante" }),
         ...sizes.map((size) =>
-          el("th", { attrs: { scope: "col" }, text: String(size) }),
+          el("th", {
+            attrs: { scope: "col" },
+            text: size === UNIQUE_TALLE ? "Único" : String(size),
+          }),
         ),
       ]),
     ]),
@@ -448,7 +458,8 @@ function stockTable(garment, rows, sizes, quantities, errorBox) {
 }
 
 function stockBlock(garment, stock) {
-  const sizes = garment.talles || [];
+  const unique = garment.size_mode === "unique";
+  const sizes = unique ? [UNIQUE_TALLE] : garment.talles || [];
   const variants = garment.variants || [];
   const savedRows = stock.rows || [];
 
@@ -533,6 +544,8 @@ function setStockRow(stock) {
 function render() {
   const { garment } = data;
   const isSet = garment.kind === "conjunto";
+  // En una marca de terceros la ficha es solo técnica: sin sección de variantes (RF-26).
+  const showVariants = !isSet && data.brand.type === "propia";
 
   const rows = isSet
     ? [
@@ -552,7 +565,11 @@ function render() {
         ),
         detailRow(
           "Talles",
-          garment.talles.length > 0 ? garment.talles.join(", ") : "Sin talles.",
+          garment.size_mode === "unique"
+            ? "Talle único."
+            : garment.talles.length > 0
+              ? garment.talles.join(", ")
+              : "Sin talles.",
         ),
       ];
 
@@ -623,7 +640,11 @@ function render() {
         el("p", { className: "path", text: (data.path || []).join(" > ") }),
       ]),
       details,
-      isSet ? renderSetPieces(garment, { onChange: reload }) : variantsBlock(garment),
+      isSet
+        ? renderSetPieces(garment, { onChange: reload })
+        : showVariants
+          ? variantsBlock(garment)
+          : null,
       isSet ? null : data.stock?.editable ? stockBlock(garment, data.stock) : null,
       isSet ? null : renderMemberships(data.sets),
       actions,
@@ -681,7 +702,7 @@ function openGarmentEdit() {
   document.getElementById("garment-edit-description").value =
     garment.description;
   document.getElementById("garment-edit-fabric").value = garment.fabric;
-  document.getElementById("garment-edit-sizes").value = garment.talles.join(", ");
+  editSizeEditor.set(garment.talles, garment.size_mode || "numeric");
 
   const select = document.getElementById("garment-edit-folder");
   select.replaceChildren();
@@ -875,13 +896,15 @@ document
     clearError("garment-edit-error");
     setBusy(button, true);
 
+    const initialMode = data.garment.size_mode || "numeric";
     const payload = {
       name: document.getElementById("garment-edit-name").value,
       description: document.getElementById("garment-edit-description").value,
       fabric: document.getElementById("garment-edit-fabric").value,
-      talles: parseSizes(document.getElementById("garment-edit-sizes").value),
+      ...editSizeEditor.payload(),
       folderId: Number(document.getElementById("garment-edit-folder").value),
     };
+    const modeChanged = payload.sizeMode !== initialMode;
 
     const save = async (confirm = false) => {
       await updateGarment(data.garment.id, { ...payload, confirm });
@@ -893,7 +916,15 @@ document
     try {
       await save();
     } catch (error) {
-      if (error.code === "CONFIRMATION_REQUIRED" && error.counts?.stock > 0) {
+      if (error.code === "CONFIRMATION_REQUIRED" && modeChanged) {
+        const stock = stockQuantityLabel(error.counts?.stock || 0);
+        confirmAction({
+          title: "Cambiar el modo de talles",
+          message: `Se eliminarán ${stock} del modo anterior y la tabla quedará vacía. ¿Querés continuar?`,
+          confirmLabel: "Cambiar el modo",
+          onConfirm: () => save(true),
+        });
+      } else if (error.code === "CONFIRMATION_REQUIRED" && error.counts?.stock > 0) {
         const stock = stockQuantityLabel(error.counts.stock);
         confirmAction({
           title: "Quitar talles con stock",

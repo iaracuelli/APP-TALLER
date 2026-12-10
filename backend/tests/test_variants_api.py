@@ -6,6 +6,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from backend.db import db
+from backend.models import Photo, Variant
+
 
 def make_image(width=1200, height=900, color=(120, 80, 40)):
     buffer = BytesIO()
@@ -39,6 +42,47 @@ def setup_garment(client, name="Blusa", **fields):
     )
     assert response.status_code == 201, response.get_json()
     return brand, folder, response.get_json()["garment"]
+
+
+def setup_third_party_garment(client, name="Blusa", **fields):
+    brand = create_brand(client, "Terceros", "terceros")
+    folder = create_folder(client, "Ajenos", brand_id=brand["id"])
+    response = client.post(
+        "/api/garments",
+        json={"name": name, "folder_id": folder["id"], **fields},
+    )
+    assert response.status_code == 201, response.get_json()
+    return brand, folder, response.get_json()["garment"]
+
+
+def seed_variant(app, garment_id, name, *, filename=None):
+    """Sembrar a mano una variante que la app no permite crear (RF-26)."""
+    with app.app_context():
+        variant = Variant(garment_id=garment_id, name=name, name_key=name.lower())
+        db.session.add(variant)
+        db.session.flush()
+        if filename is not None:
+            (Path(app.config["UPLOAD_FOLDER"]) / filename).write_bytes(b"foto")
+            db.session.add(
+                Photo(
+                    garment_id=None,
+                    variant_id=variant.id,
+                    filename=filename,
+                    position=1,
+                )
+            )
+        db.session.commit()
+        return {"id": variant.id, "name": variant.name, "filename": filename}
+
+
+def stored_variants(app, garment_id):
+    with app.app_context():
+        return [
+            (variant.id, variant.name)
+            for variant in Variant.query.filter_by(garment_id=garment_id)
+            .order_by(Variant.id)
+            .all()
+        ]
 
 
 def open_garment(client, garment_id):
@@ -491,3 +535,68 @@ def test_unknown_variant_ids_are_rejected(client):
     assert update_variant(client, 999, name="Rojo").status_code == 404
     assert client.delete("/api/variants/999?confirm=true").status_code == 404
     assert open_garment(client, garment["id"])["variants"] == []
+
+
+def test_create_variant_on_a_third_party_garment_is_rejected_with_a_spanish_message(
+    client, app
+):
+    _, _, garment = setup_third_party_garment(client)
+
+    response = client.post(
+        f"/api/garments/{garment['id']}/variants",
+        json={"name": "Rojo"},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == {
+        "code": "VARIANT_ON_THIRD_PARTY",
+        "message": "las prendas de marcas de terceros no llevan variantes",
+    }
+    assert stored_variants(app, garment["id"]) == []
+    assert open_garment(client, garment["id"])["variants"] == []
+
+
+def test_rename_preview_and_delete_of_a_stored_third_party_variant_are_rejected(
+    client, app
+):
+    _, _, garment = setup_third_party_garment(client)
+    red = seed_variant(app, garment["id"], "Rojo", filename="rojo.jpg")
+
+    renamed = update_variant(client, red["id"], name="Azul")
+    preview = client.get(f"/api/variants/{red['id']}/deletion-preview")
+    refused = client.delete(f"/api/variants/{red['id']}")
+    confirmed = client.delete(f"/api/variants/{red['id']}?confirm=true")
+
+    for response in (renamed, preview, refused, confirmed):
+        assert response.status_code == 400
+        assert response.get_json()["error"]["code"] == "VARIANT_ON_THIRD_PARTY"
+    assert stored_variants(app, garment["id"]) == [(red["id"], "Rojo")]
+    assert red["filename"] in uploaded_files(app)
+
+
+def test_third_party_ficha_returns_no_variants_but_keeps_the_stored_rows(client, app):
+    _, _, garment = setup_third_party_garment(client)
+    red = seed_variant(app, garment["id"], "Rojo", filename="rojo.jpg")
+    blue = seed_variant(app, garment["id"], "Azul", filename="azul.jpg")
+
+    body = open_garment(client, garment["id"])
+
+    assert body["variants"] == []
+    assert "variants" in body
+    assert stored_variants(app, garment["id"]) == [
+        (red["id"], "Rojo"),
+        (blue["id"], "Azul"),
+    ]
+    assert red["filename"] in uploaded_files(app)
+    assert blue["filename"] in uploaded_files(app)
+
+
+def test_a_variant_is_still_created_and_listed_on_an_own_brand_garment(client):
+    _, _, garment = setup_garment(client)
+
+    created = create_variant(client, garment["id"], "Rojo")
+
+    assert open_garment(client, garment["id"])["variants"] == [
+        {**created, "photo": None}
+    ]
+

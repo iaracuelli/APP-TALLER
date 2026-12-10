@@ -14,6 +14,9 @@ FILTER_STATES = tuple(
     state for state in stock.STATE_LABELS if state != "ficha_tecnica"
 )
 
+# Valor del filtro de talle para la columna «Único» (nunca un talle 0).
+UNIQUE_SIZE = "unico"
+
 _UNSET = object()
 
 
@@ -101,6 +104,24 @@ def _number_set(value):
     return {int(item) for item in _as_list(value) if item is not None}
 
 
+def _size_filter(value):
+    """Separa «Único» de los talles numéricos del filtro (RF-12).
+
+    Devuelve `(quiere_unico, talles)`. El valor `unico` no se convierte a número
+    y una prenda de talle único no tiene talles numéricos con los que coincidir.
+    """
+    wants_unique = False
+    numeric = set()
+    for item in _as_list(value):
+        if item is None:
+            continue
+        if isinstance(item, str) and item.strip().lower() == UNIQUE_SIZE:
+            wants_unique = True
+            continue
+        numeric.add(int(item))
+    return wants_unique, numeric
+
+
 def _folder_scope(folder_ids, children_map):
     """Una carpeta y todos sus descendientes, sin recursión propia (RF-10)."""
     scope = set()
@@ -149,6 +170,7 @@ def build_items(
         current_folder = folder_map.get(garment["folder_id"])
         brand_id = current_folder["brand_id"] if current_folder is not None else None
         brand = brands_map.get(brand_id, {})
+        brand_type = brand.get("type")
         path = (
             tree.path_labels(garment["folder_id"], folder_map, brand_names)
             if current_folder is not None
@@ -156,7 +178,13 @@ def build_items(
         )
 
         keys = []
-        names = variant_names.get(garment["id"], []) if kind == "prenda" else []
+        # Las variantes de una marca de terceros se conservan guardadas pero se
+        # ignoran: no coinciden con el filtro ni se ofrecen como opción (RF-6, RF-11).
+        names = (
+            variant_names.get(garment["id"], [])
+            if kind == "prenda" and brand_type == "propia"
+            else []
+        )
         for name in names:
             key = normalize_text(name)
             if key and key not in keys:
@@ -185,6 +213,7 @@ def build_items(
                 "variants": keys,
                 "variant_names": list(names),
                 "sizes": current_sizes,
+                "size_mode": garment.get("size_mode") or "numeric",
                 "stock": summary,
                 "state": summary["state"] if summary else None,
                 "photo": photos.get(garment["id"]),
@@ -243,11 +272,15 @@ def item_matches(
         if not variant_keys.intersection(item.get("variants") or ()):
             return False
 
-    size_values = _number_set(filters.get("sizes"))
-    if size_values:
+    wants_unique, size_values = _size_filter(filters.get("sizes"))
+    if wants_unique or size_values:
         if item.get("kind") != "prenda":
             return False
-        if not size_values.intersection(item.get("sizes") or ()):
+        matches_numeric = bool(size_values.intersection(item.get("sizes") or ()))
+        matches_unique = (
+            wants_unique and item.get("size_mode") == "unique"
+        )
+        if not (matches_numeric or matches_unique):
             return False
 
     states = set(_as_list(filters.get("states")))
@@ -362,9 +395,17 @@ def build_options(items, brands=(), folders=()):
     ]
     folder_rows.sort(key=lambda row: (normalize_text(row["label"]), row["id"]))
 
-    sizes = sorted(
+    numeric_sizes = sorted(
         {size for item in items for size in item.get("sizes") or ()}
     )
+    sizes = [
+        {"value": size, "label": str(size)} for size in numeric_sizes
+    ]
+    if any(
+        item.get("kind") == "prenda" and item.get("size_mode") == "unique"
+        for item in items
+    ):
+        sizes.append({"value": UNIQUE_SIZE, "label": "Único"})
 
     return {
         "brands": brand_rows,
@@ -390,11 +431,28 @@ def _result_json(item):
             "name": item["name"],
             "kind": item["kind"],
             "folder_id": item["folder_id"],
+            "size_mode": item.get("size_mode") or "numeric",
         },
         "path": list(item.get("path") or ()),
         "photo": item.get("photo"),
         "stock": item.get("stock"),
     }
+
+
+def home_latest(items, limit=4):
+    """Hasta 4 prendas y conjuntos no archivados, del alta más nueva a la más vieja (RF-30).
+
+    El alta es el `id` de creación: editar, mover, archivar o desarchivar no lo
+    cambia. Los ítems ya vienen sin archivadas de `build_items`; se descartan
+    igual por si llegan de otra fuente. No depende del texto ni de los filtros,
+    y sale de los ítems ya armados, así que no agrega consultas.
+    """
+    ordered = sorted(
+        (item for item in items if not item.get("archived")),
+        key=lambda item: item["id"],
+        reverse=True,
+    )
+    return [_result_json(item) for item in ordered[:limit]]
 
 
 def search(
@@ -433,5 +491,6 @@ def search(
     return {
         "results": results,
         "total": len(results),
+        "latest": home_latest(items),
         "filters": build_options(items, brands, folders),
     }

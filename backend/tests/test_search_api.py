@@ -5,7 +5,7 @@ el contrato de la respuesta y que el snapshot se arme de nuevo en cada pedido.
 """
 
 from backend.db import db
-from backend.models import Photo
+from backend.models import Photo, Variant
 from backend.services import errors
 
 
@@ -64,6 +64,14 @@ def add_photo(app, garment_id, filename):
     with app.app_context():
         db.session.add(
             Photo(garment_id=garment_id, variant_id=None, filename=filename, position=1)
+        )
+        db.session.commit()
+
+
+def add_variant(app, garment_id, name):
+    with app.app_context():
+        db.session.add(
+            Variant(garment_id=garment_id, name=name, name_key=name.lower())
         )
         db.session.commit()
 
@@ -162,7 +170,66 @@ def test_brand_filter_sums_and_brand_with_size_requires_both(client):
     assert sizes["total"] == 3
 
 
-def test_text_and_all_six_filters_combine_with_and(client):
+def test_unique_size_filter_matches_unique_garments_in_both_brand_types(client):
+    propio = create_brand(client, "Taller")
+    tercero = create_brand(client, "Proveedor", "terceros")
+    folder_a = create_folder(client, "Vestidos", brand_id=propio["id"])
+    folder_b = create_folder(client, "Ropa", brand_id=tercero["id"])
+    numeric = create_garment(client, "Blusa", folder_a["id"], talles=[90])
+    unique_own = create_garment(
+        client, "Camisa", folder_a["id"], size_mode="unique"
+    )
+    unique_third = create_garment(
+        client, "Pollera", folder_b["id"], size_mode="unique"
+    )
+    conjunto = create_set(client, "Look", folder_a["id"], [numeric["id"]])
+
+    only_unique = search(client, size="unico")
+    only_numeric = search(client, size=90)
+    both = search(client, size=[90, "unico"])
+
+    assert sorted(ids(only_unique)) == sorted(
+        [unique_own["id"], unique_third["id"]]
+    )
+    assert conjunto["id"] not in ids(both)
+    assert ids(only_numeric) == [numeric["id"]]
+    assert sorted(ids(both)) == sorted(
+        [numeric["id"], unique_own["id"], unique_third["id"]]
+    )
+
+
+def test_filter_size_options_are_labeled_and_offer_unique_when_it_exists(client):
+    propio = create_brand(client, "Taller")
+    folder = create_folder(client, "Vestidos", brand_id=propio["id"])
+    create_garment(client, "Blusa", folder["id"], talles=[90, 95])
+    create_garment(client, "Camisa", folder["id"], size_mode="unique")
+
+    sizes = search(client)["filters"]["sizes"]
+
+    assert sizes == [
+        {"value": 90, "label": "90"},
+        {"value": 95, "label": "95"},
+        {"value": "unico", "label": "Único"},
+    ]
+
+
+def test_an_archived_unique_garment_does_not_offer_the_unique_option(client):
+    propio = create_brand(client, "Taller")
+    folder = create_folder(client, "Vestidos", brand_id=propio["id"])
+    garment = create_garment(
+        client, "Camisa", folder["id"], size_mode="unique"
+    )
+    assert (
+        client.post(f"/api/garments/{garment['id']}/archive").status_code == 200
+    )
+
+    sizes = search(client)["filters"]["sizes"]
+
+    assert sizes == []
+
+
+
+def test_text_and_all_six_filters_combine_with_and(client, app):
     propio = create_brand(client, "Taller")
     tercero = create_brand(client, "Proveedor", "terceros")
     vestidos = create_folder(client, "Vestidos", brand_id=propio["id"])
@@ -206,7 +273,7 @@ def test_text_and_all_six_filters_combine_with_and(client):
     third = create_garment(
         client, "Blusa", ropa["id"], description="Rojo", fabric="Lino", talles=[90]
     )
-    create_variant(client, third["id"], "Bebé")  # tipo de marca
+    add_variant(app, third["id"], "Bebé")  # tipo de marca
 
     body = search(
         client,
@@ -318,6 +385,7 @@ def test_each_result_carries_garment_path_photo_and_stock(client, app):
         "name": "Vestido",
         "kind": "prenda",
         "folder_id": verano["id"],
+        "size_mode": "numeric",
     }
     assert first["path"] == ["Taller", "Vestidos", "Verano"]
     assert first["photo"] == {
@@ -358,7 +426,10 @@ def test_filters_include_all_six_groups(client):
     ]
     assert [item["key"] for item in filters["variants"]] == ["bebe", "rojo"]
     assert all(item["label"] != "Sin variante" for item in filters["variants"])
-    assert filters["sizes"] == [90, 95]
+    assert filters["sizes"] == [
+        {"value": 90, "label": "90"},
+        {"value": 95, "label": "95"},
+    ]
     assert filters["states"] == [
         {"value": "sin_stock", "label": "Sin stock"},
         {"value": "poco_stock", "label": "Poco stock"},
@@ -475,7 +546,6 @@ def test_existing_routes_keep_their_shape(client):
     garment = create_garment(client, "Blusa", folder["id"])
     archived = create_garment(client, "Camisa", folder["id"])
     assert client.post(f"/api/garments/{archived['id']}/archive").status_code == 200
-
     search(client)
 
     opened_folder = client.get(f"/api/folders/{folder['id']}")
@@ -517,3 +587,122 @@ def test_existing_routes_keep_their_shape(client):
         "stock",
     }
     assert archived_body["garments"][0]["id"] == archived["id"]
+
+
+def test_third_party_variants_are_ignored_by_the_variant_filter_and_options(
+    client, app
+):
+    own_brand = create_brand(client)
+    own_folder = create_folder(client, "Vestidos", brand_id=own_brand["id"])
+    own = create_garment(client, "Blusa", own_folder["id"])
+    create_variant(client, own["id"], "Rojo")
+    other_brand = create_brand(client, "Marca ajena", brand_type="terceros")
+    other_folder = create_folder(client, "Ajenos", brand_id=other_brand["id"])
+    third = create_garment(client, "Camisa", other_folder["id"])
+    add_variant(app, third["id"], "Rojo")
+    add_variant(app, third["id"], "Verde")
+
+    red = search(client, variant="Rojo")
+    green = search(client, variant="Verde")
+
+    assert ids(red) == [own["id"]]
+    assert green["results"] == []
+    assert [option["key"] for option in red["filters"]["variants"]] == ["rojo"]
+
+
+# --- Últimas agregadas de Inicio (T16, RF-18, RF-30) ------------------------
+
+
+def latest_ids(body):
+    return [item["garment"]["id"] for item in body["latest"]]
+
+
+def test_latest_has_the_result_shape_and_goes_from_newest_to_oldest(client):
+    brand = create_brand(client, "Taller")
+    folder = create_folder(client, "Vestidos", brand_id=brand["id"])
+    blusa = create_garment(client, "Blusa", folder["id"])
+    camisa = create_garment(client, "Camisa", folder["id"])
+    pollera = create_garment(client, "Pollera", folder["id"])
+    vestido = create_garment(client, "Vestido", folder["id"])
+    conjunto = create_set(client, "Look", folder["id"], [blusa["id"]])
+
+    body = search(client)
+
+    assert len(body["latest"]) == 4
+    assert latest_ids(body) == [
+        conjunto["id"],
+        vestido["id"],
+        pollera["id"],
+        camisa["id"],
+    ]
+    assert body["latest"][0]["garment"]["kind"] == "conjunto"
+    for item in body["latest"]:
+        assert set(item) == {"garment", "path", "photo", "stock"}
+    # El orden de los resultados sigue siendo alfabético, no el de las últimas.
+    assert names(body) == ["Blusa", "Camisa", "Look", "Pollera", "Vestido"]
+
+
+def test_latest_skips_archived_and_promotes_the_next(client):
+    brand = create_brand(client)
+    folder = create_folder(client, "Vestidos", brand_id=brand["id"])
+    created = [
+        create_garment(client, f"Prenda {index}", folder["id"])
+        for index in range(1, 6)
+    ]
+
+    assert latest_ids(search(client)) == [
+        created[4]["id"],
+        created[3]["id"],
+        created[2]["id"],
+        created[1]["id"],
+    ]
+
+    assert client.post(f"/api/garments/{created[4]['id']}/archive").status_code == 200
+    assert latest_ids(search(client)) == [
+        created[3]["id"],
+        created[2]["id"],
+        created[1]["id"],
+        created[0]["id"],
+    ]
+
+    for garment in created:
+        assert client.post(f"/api/garments/{garment['id']}/archive").status_code == 200
+
+    body = search(client)
+    assert body["latest"] == []
+    assert body["results"] == []
+    assert body["total"] == 0
+    assert [item["name"] for item in body["filters"]["brands"]] == ["Taller"]
+
+
+def test_latest_does_not_depend_on_text_or_filters(client):
+    brand = create_brand(client)
+    folder = create_folder(client, "Vestidos", brand_id=brand["id"])
+    create_garment(client, "Blusa", folder["id"])
+    create_garment(client, "Vestido", folder["id"])
+
+    plain = search(client)
+    filtered = search(client, q="palabra inexistente")
+    brand_filtered = search(client, brand=999)
+
+    assert filtered["results"] == []
+    assert filtered["total"] == 0
+    assert filtered["latest"] == plain["latest"]
+    assert brand_filtered["latest"] == plain["latest"]
+
+
+def test_filters_brands_decide_both_empty_states_of_home(client):
+    empty = search(client)
+    assert empty["filters"]["brands"] == []
+    assert empty["latest"] == []
+    assert empty["total"] == 0
+
+    create_brand(client, "Taller")
+    create_brand(client, "Proveedor", "terceros")
+    without_garments = search(client)
+
+    assert {(item["name"], item["type"]) for item in without_garments["filters"]["brands"]} == {
+        ("Taller", "propia"),
+        ("Proveedor", "terceros"),
+    }
+    assert without_garments["latest"] == []

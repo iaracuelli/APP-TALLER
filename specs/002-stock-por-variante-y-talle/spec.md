@@ -1,6 +1,12 @@
 # Spec 002 · Stock por variante y talle
 
 > Estado: APROBADA. Describe el qué y el porqué; no nombra tecnología (eso va en `plan.md`).
+>
+> **Cambios de campo (09/12/2026):** pedidos por el usuario. (1) Las prendas de marcas de terceros ya no ofrecen variantes; no hay migración: las que ya existan se conservan guardadas pero la app las ignora (ver la revisión de QA). (2) Inicio y cada carpeta ofrecen vista de lista o de miniaturas, con una sola preferencia por celular recordada entre sesiones. (3) Inicio sin búsqueda ni filtros muestra las marcas como tarjetas y hasta 4 prendas y conjuntos no archivados; la lista completa aparece solo al buscar o filtrar. (4) Los talles se cargan de a uno con «Agregar», etiquetas quitables, atajos 85 a 115 y teclado numérico, y se agrega «Talle único», excluyente con los numéricos, cuya conversión pide confirmación e informa el stock que se pierde.
+>
+> **Cambios de campo (09/12/2026, revisión de QA):** pedidos por el usuario. (1) Al cambiar de modo de talles se borran los talles numéricos y todas las filas y cantidades del modo anterior con una sola confirmación; al volver a numérico la ficha queda sin talles y no reaparecen. (2) La prenda de tipo prenda recuerda su modo de talles al reabrir y al actualizar. (3) Las variantes guardadas en prendas de marcas de terceros se conservan pero la app las ignora: no se muestran en la ficha, no cuentan como variantes en los conteos de variantes ni en los avisos de borrado —sus fotos sí se cuentan en el aviso de fotos y se borran con la prenda— y no se ofrecen en filtros ni en stock; el paso a una marca propia se rechaza siempre mientras tenga variantes o filas de stock guardadas, porque no hay forma de borrar ni unas ni otras en la app: son datos viejos de ejemplo, que en la base de ejemplo de desarrollo se limpian con una base nueva y en una base real, a mano. (4) Una prenda con variantes o con stock guardado no se puede mover entre marcas de distinto tipo: de propia a terceros se rechaza hasta dejar el stock en 0 y quitar las variantes, y de terceros a propia se rechaza siempre mientras tenga variantes o filas de stock guardadas.
+>
+> **Aprobación (10/12/2026):** los cambios de campo del 09/12/2026 quedan aprobados junto con `docs/design.md`. Ya están implementados en T13–T14 de la spec 001, con la verificación de T17 y T18, así que los criterios de finalización de esta spec quedan marcados (esta spec no agrega tareas propias).
 
 ## Contexto y objetivo
 
@@ -22,6 +28,7 @@ El stock es un dato que cuesta cargar, así que toda baja por borrado avisa ante
 - Como usuaria, quiero que un conjunto me diga cuántos completos puedo armar con las piezas que tengo, sin cargarle stock aparte.
 - Como usuaria, quiero que la app me avise cuánto stock se pierde antes de borrar algo, para no borrar por error.
 - Como usuaria, quiero que archivar una prenda no me borre el stock, para recuperarlo tal cual cuando la vuelva a usar.
+- Como usuaria, quiero cargar el stock de una prenda de talle único en una sola columna, para no inventar talles.
 
 ## Requisitos funcionales (EARS)
 
@@ -29,24 +36,24 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 
 ### Alcance del stock
 
-- RF-1 (ubicuo): EL SISTEMA llevará stock solo en las prendas de tipo prenda que estén en una marca de tipo propia; una prenda de una marca de terceros no tendrá stock editable, no mostrará cantidades y su ficha mostrará la etiqueta «Ficha técnica».
-- RF-2 (ubicuo): EL SISTEMA registrará el stock como una cantidad entera mayor o igual a 0 por prenda, por talle (siempre uno de los talles de la ficha) y, si la prenda tiene variantes, por variante. La fila «Sin variante» **guardada** se crea la primera vez que se guarda una cantidad mayor que 0 sin variantes; desde ahí se ve, se edita y cuenta como una fila más, puede quedar en 0, sobrevive al borrado de todas las variantes y no es una variante ni entra en los conteos de variantes de la spec 001. La fila guardada no es lo mismo que la fila mostrada: cuando la prenda no tiene variantes, la tabla de stock de la ficha muestra una fila editable «Sin variante» aunque todavía no exista la fila guardada, y esa fila se lee como 0 hasta el primer guardado de una cantidad mayor que 0, que la persiste; guardar 0 no la crea. Cuando la prenda ya tiene variantes, la fila «Sin variante» solo se muestra si ya fue guardada.
+- RF-1 (ubicuo): EL SISTEMA llevará stock solo en las prendas de tipo prenda que estén en una marca de tipo propia; una prenda de una marca de terceros no tendrá stock editable, no mostrará cantidades y su ficha mostrará la etiqueta «Ficha técnica»; las variantes que ya tenga guardadas esa prenda se ignoran: no se muestran en la ficha, no cuentan como variantes en los conteos de variantes ni en los avisos de borrado; sus fotos sí se cuentan en el aviso de fotos y se borran con la prenda; y no se ofrecen en filtros ni en stock, y no hay vía para exponerlas aunque la prenda se mueva, porque el movimiento con variantes o filas de stock guardadas entre tipos de marca se rechaza (RF-31, spec 001, RF-26 y RF-35).
+- RF-2 (ubicuo): EL SISTEMA registrará el stock como una cantidad entera mayor o igual a 0 por prenda, por talle de la ficha o por la columna «Único» en una prenda de talle único, y, si la prenda tiene variantes, por variante; en una prenda de talle único habrá una sola cantidad por variante, en la columna «Único» (RF-33). La fila «Sin variante» **guardada** se crea la primera vez que se guarda una cantidad mayor que 0 sin variantes; desde ahí se ve, se edita y cuenta como una fila más, puede quedar en 0, sobrevive al borrado de todas las variantes y no es una variante ni entra en los conteos de variantes de la spec 001. La fila guardada no es lo mismo que la fila mostrada: cuando la prenda no tiene variantes, la tabla de stock de la ficha muestra una fila editable «Sin variante» aunque todavía no exista la fila guardada, y esa fila se lee como 0 hasta el primer guardado de una cantidad mayor que 0, que la persiste; guardar 0 no la crea. Cuando la prenda ya tiene variantes, la fila «Sin variante» solo se muestra si ya fue guardada.
 - RF-3 (ubicuo): EL SISTEMA no dará stock propio ni editable a un conjunto. Un conjunto en una marca propia con al menos una pieza de marca propia mostrará el total calculado como el mínimo de los totales de sus piezas propias; las piezas de marcas de terceros no entrarán en la cuenta y, en cualquier otro caso (sin piezas propias, en una marca de terceros o vacío), no mostrará total.
 - RF-4 (ubicuo): EL SISTEMA no mostrará estado de stock en un conjunto sin piezas de marca propia, ni en un conjunto vacío, ni en un conjunto que esté en una marca de terceros.
 - RF-5 (evento): CUANDO el usuario abra un conjunto de una marca propia con al menos una pieza de marca propia, EL SISTEMA mostrará su total calculado y la etiqueta de estado que le corresponde según RF-22; las piezas archivadas seguirán contando y se verán marcadas como archivadas.
 
 ### Talles y variantes en la tabla de stock
 
-- RF-6 (ubicuo): EL SISTEMA mostrará en la tabla de stock solo los talles ya cargados en la ficha de la prenda, de menor a mayor, y no permitirá cargar cantidades en un talle que la ficha no tenga.
-- RF-7 (evento): CUANDO el usuario abra la tabla de stock de una prenda sin talles, EL SISTEMA le avisará que primero debe agregar talles a la ficha y no mostrará filas para cargar cantidades.
-- RF-8 (evento): CUANDO el usuario agregue un talle nuevo a la ficha, EL SISTEMA lo mostrará en la tabla de stock con cantidad 0 en cada variante que ya exista y en la fila «Sin variante» si existe.
-- RF-9 (evento): CUANDO el usuario cargue stock en una prenda sin variantes, EL SISTEMA lo guardará por talle directamente, sin variante.
-- RF-10 (evento): CUANDO el usuario agregue la primera variante a una prenda que ya tenía stock por talle, EL SISTEMA conservará ese stock en una fila «Sin variante» y creará las filas de la variante nueva en 0, sin perder ni reinterpretar ninguna cantidad.
-- RF-11 (evento): CUANDO el usuario agregue una variante a una prenda que ya tiene otras, EL SISTEMA la mostrará en la tabla de stock con cantidad 0 en cada talle.
+- RF-6 (ubicuo): EL SISTEMA mostrará en la tabla de stock solo los talles numéricos ya cargados en la ficha de la prenda, de menor a mayor, o la columna «Único» en una prenda de talle único (RF-33), y no permitirá cargar cantidades en un talle o en una columna que la ficha no tenga.
+- RF-7 (evento): CUANDO el usuario abra la tabla de stock de una prenda numérica sin talles, EL SISTEMA le avisará que primero debe agregar talles a la ficha y no mostrará filas para cargar cantidades.
+- RF-8 (evento): CUANDO el usuario agregue un talle nuevo a la ficha, EL SISTEMA lo mostrará en la tabla de stock con cantidad 0 en cada variante que ya exista y en la fila «Sin variante» si existe; en una prenda de talle único no se pueden agregar talles numéricos (spec 001, RF-65).
+- RF-9 (evento): CUANDO el usuario cargue stock en una prenda sin variantes, EL SISTEMA lo guardará por talle directamente, sin variante; en una prenda de talle único, lo guardará en la columna «Único», sin variante.
+- RF-10 (evento): CUANDO el usuario agregue la primera variante a una prenda que ya tenía stock por talle, EL SISTEMA conservará ese stock en una fila «Sin variante» y creará las filas de la variante nueva en 0, sin perder ni reinterpretar ninguna cantidad; en una prenda de talle único, la fila nueva se muestra en la columna «Único».
+- RF-11 (evento): CUANDO el usuario agregue una variante a una prenda que ya tiene otras, EL SISTEMA la mostrará en la tabla de stock con cantidad 0 en cada talle o en la columna «Único».
 
 ### Edición y validación
 
-- RF-12 (evento): CUANDO el usuario edite una cantidad de stock desde la ficha, EL SISTEMA guardará el valor —también 0— sin pedir confirmación y conservará las demás cantidades, la ficha, las fotos, las variantes y los vínculos con conjuntos.
+- RF-12 (evento): CUANDO el usuario edite una cantidad de stock desde la ficha, EL SISTEMA guardará el valor —también 0— sin pedir confirmación y conservará las demás cantidades, la ficha, las fotos, las variantes y los vínculos con conjuntos, sea una prenda numérica o de talle único.
 - RF-13 (evento): CUANDO el usuario vuelva a abrir la ficha, EL SISTEMA mostrará las cantidades de stock tal como quedaron guardadas.
 - RF-14 (ubicuo): EL SISTEMA aceptará 0 como cantidad válida de stock.
 - RF-15 (error): SI el usuario intenta guardar una cantidad negativa, ENTONCES EL SISTEMA rechazará la operación e informará que el stock no puede ser negativo.
@@ -58,7 +65,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 
 ### Total y estado
 
-- RF-21 (ubicuo): EL SISTEMA calculará el total de stock de una prenda como la suma de todas sus cantidades (todas las combinaciones de variante y talle, incluida la fila «Sin variante» si existe), con la misma cuenta en la ficha y en las listas.
+- RF-21 (ubicuo): EL SISTEMA calculará el total de stock de una prenda como la suma de todas sus cantidades (todas las combinaciones de variante y talle, incluida la fila «Sin variante» si existe, o la columna «Único» en una prenda de talle único), con la misma cuenta en la ficha y en las listas.
 - RF-22 (ubicuo): EL SISTEMA asignará el estado de stock a partir del total: 0 es «Sin stock», de 1 a 6 es «Poco stock» y 7 o más es «Con stock».
 - RF-23 (ubicuo): EL SISTEMA usará las etiquetas en español «Sin stock», «Poco stock», «Con stock» y «Ficha técnica», y el estado siempre llevará texto además del color.
 - RF-24 (evento): CUANDO el usuario abra la ficha de una prenda de tipo prenda de marca propia, EL SISTEMA mostrará su etiqueta de estado junto al nombre; un conjunto se rige por RF-5.
@@ -70,21 +77,39 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - RF-27 (evento): CUANDO el usuario pida eliminar una variante que tiene stock, EL SISTEMA pedirá confirmación e informará cuántas unidades de esa variante se eliminan (sin contar la fila «Sin variante»), además de lo que ya avisa la spec 001 para una variante (RF-30).
 - RF-28 (evento): CUANDO el usuario quite de la ficha un talle que tiene stock, EL SISTEMA pedirá confirmación e informará cuántas unidades se eliminan: las de ese talle en todas las variantes más las de la fila «Sin variante» si existe; si en la misma edición se quitan varios talles con stock, pedirá una sola confirmación que informe la suma de las unidades de todos esos talles, y si el talle o los talles quitados no tienen stock, no pedirá confirmación.
 - RF-29 (evento): CUANDO el usuario pida eliminar una prenda que tiene stock, EL SISTEMA pedirá confirmación e informará cuántas unidades se eliminan (el total de RF-21), además de las variantes y las fotos que ya informa la spec 001 (RF-35).
-- RF-30 (evento): CUANDO el usuario pida eliminar una marca o una carpeta con prendas que tienen stock, EL SISTEMA pedirá confirmación e informará el total de unidades de stock que se eliminan, incluidas las de las prendas archivadas con stock y sin contar unidades propias de conjuntos, además de las carpetas, prendas, variantes y fotos que ya informa la spec 001 (RF-4, RF-14).
-- RF-31 (error): SI el usuario intenta mover a una marca de terceros una prenda de tipo prenda cuyo stock total es mayor que 0, ENTONCES EL SISTEMA rechazará la operación e informará que primero debe dejar el stock en 0; una prenda cuyo stock está todo en 0 se puede mover. SI el usuario intenta mover una carpeta a otra marca, ENTONCES EL SISTEMA rechazará la operación siempre, tenga stock o no el subárbol de la carpeta, incluido el caso de todas las filas en 0, porque el árbol de carpetas vive dentro de una marca y una carpeta nunca cambia de marca (spec 001, RF-5 y RF-11); no hay un caso en que una carpeta con todo el stock en 0 se mueva a otra marca. Mover una prenda dentro de marcas propias conserva todo el stock.
+- RF-30 (evento): CUANDO el usuario pida eliminar una marca o una carpeta con prendas que tienen stock, EL SISTEMA pedirá confirmación e informará el total de unidades de stock que se eliminan, incluidas las de las prendas archivadas con stock y sin contar unidades propias de conjuntos, además de las carpetas, prendas, variantes (sin contar las que la app ignora en marcas de terceros) y fotos que ya informa la spec 001 (RF-4, RF-14).
+- RF-31 (error): SI el usuario intenta mover a una marca de terceros una prenda de tipo prenda que tiene stock total mayor que 0 o variantes, ENTONCES EL SISTEMA rechazará la operación e informará que primero debe dejar el stock en 0 y quitar las variantes; SI el usuario intenta mover a una marca propia una prenda de tipo prenda de marca de terceros que tiene variantes guardadas o filas de stock guardadas, ENTONCES EL SISTEMA rechazará la operación siempre, mientras tenga unas u otras, aunque el stock total esté en 0 y aunque la app las ignore mientras la prenda siga en terceros, e informará que no hay forma de quitarlas desde la app (son datos viejos de ejemplo: en la base de ejemplo de desarrollo se limpian con una base nueva y en una base real, a mano). No se borra nada: la prenda, sus variantes y sus filas de stock quedan como estaban. El rechazo del paso de terceros a propia evita exponer variantes y stock de ejemplo, y el de propia a terceros queda hasta quitar las variantes y dejar el stock en 0, porque en la marca propia sí se ven y se pueden editar. Una prenda propia con todo el stock en 0 y sin variantes se puede mover a una marca de terceros, y una prenda de terceros sin variantes ni filas de stock guardadas se puede mover a una marca propia; las variantes que la app ignora en marcas de terceros no cuentan como variantes en los conteos de variantes ni en los avisos de borrado, aunque sus fotos sí se cuentan en el aviso de fotos y se borran con la prenda. SI el usuario intenta mover una carpeta a otra marca, ENTONCES EL SISTEMA rechazará la operación siempre, tenga stock o no el subárbol de la carpeta, incluido el caso de todas las filas en 0, porque el árbol de carpetas vive dentro de una marca y una carpeta nunca cambia de marca (spec 001, RF-5 y RF-11); no hay un caso en que una carpeta con todo el stock en 0 se mueva a otra marca. Mover una prenda dentro de marcas propias conserva todo el stock.
 - RF-32 (evento): CUANDO el usuario archive una prenda con stock, EL SISTEMA conservará todas sus cantidades y, al desarchivarla, las mostrará igual que antes.
+
+### Talle único y cambios de modo
+
+- RF-33 (ubicuo): EL SISTEMA mostrará en la tabla de stock de una prenda de tipo prenda de talle único una sola columna «Único», con una cantidad por variante y, si corresponde, la fila «Sin variante»; el total, el estado y el umbral son los mismos de RF-21 y RF-22, y la columna «Único» no es un talle numérico ni aparece en una prenda numérica.
+- RF-34 (evento): CUANDO el usuario cambie el modo de talles de una prenda de tipo prenda, EL SISTEMA pedirá una sola confirmación e informará cuántas unidades se pierden: la suma de todas las cantidades del modo anterior, incluidas las de la fila «Sin variante»; el mismo aviso vale al pasar de numérico a único y de único a numérico, y si el stock del modo anterior es 0 informa 0 unidades.
+- RF-35 (evento): CUANDO el usuario confirme el cambio de modo de talles, EL SISTEMA borrará los talles numéricos y sus etiquetas, todas las cantidades y filas del modo anterior y la columna «Único» si se vuelve a numérico, y la tabla mostrará el nuevo modo vacío —la columna «Único» o sin talles numéricos—; los talles y las cantidades borrados no reaparecen al volver al modo anterior, y si cancela, no cambiará ninguna cantidad, ningún talle ni el modo.
 
 ## Requisitos no funcionales
 
 - RNF-1: EL SISTEMA se podrá usar con comodidad en la pantalla de un celular Android de 390 píxeles de ancho, sin desplazamiento de costado en la página, con botones, celdas y campos de al menos 44 píxeles de área táctil; la tabla de stock se desplazará de costado solo dentro de su propia caja.
 - RNF-2: Todos los textos de la interfaz estarán en español.
-- RNF-3: EL SISTEMA no perderá el stock ya guardado cuando se actualice la aplicación; se prueba actualizando con prendas que tienen cantidades, variantes y talles, y verificando que todo sigue igual.
+- RNF-3: EL SISTEMA no perderá el stock ya guardado cuando se actualice la aplicación; se prueba actualizando con prendas que tienen cantidades, variantes y talles —entre ellas una prenda numérica con variantes y la fila «Sin variante», y una prenda de talle único con stock—, y verificando que todo sigue igual, incluido el modo de talles de cada prenda.
 - RNF-4: Calcular el estado de cada prenda en las listas no degradará el rendimiento exigido por RNF-2 de la spec 001 (500 prendas con fotos y las primeras 10 miniaturas en 3 segundos o menos).
 
 ## Casos límite
 
-- Prenda de marca propia sin talles: la tabla de stock avisa que primero hay que agregar talles y no muestra filas; el estado es «Sin stock».
+- Prenda de marca propia numérica sin talles: la tabla de stock avisa que primero hay que agregar talles y no muestra filas; el estado es «Sin stock».
 - Prenda con talles pero sin stock cargado: todas las cantidades en 0 y estado «Sin stock».
+- Prenda de talle único sin variantes: una sola columna «Único» y la fila «Sin variante» para cargar la cantidad.
+- Prenda de talle único con dos variantes: cada variante tiene una celda en «Único» y el total suma ambas, más «Sin variante» si existe.
+- Total 0, 1, 6 y 7 en una prenda de talle único: usa los mismos cortes de RF-22 y la misma etiqueta que una numérica.
+- Cambio de numérico a único con 5 en el 90 y 3 en el 95: el aviso informa 8 unidades; al confirmar se borran los talles numéricos y sus etiquetas y todas las cantidades y filas del modo anterior, y la tabla muestra «Único» vacío.
+- Cambio de único a numérico con 4 unidades: el aviso informa 4; al confirmar se borra la columna «Único» con su stock y la tabla queda sin talles numéricos.
+- Cambio de modo con variantes y con la fila «Sin variante»: el aviso informa la suma de todas las cantidades del modo anterior, incluidas las de «Sin variante»; al confirmar se borran esas filas y cantidades, las variantes siguen y el nuevo modo se ve vacío.
+- Volver al modo anterior después de un cambio: los talles borrados no reaparecen y las cantidades no se recuperan.
+- Cambio de modo de talles con todo el stock en 0: el aviso informa 0 unidades y no hay cantidades que borrar.
+- Cancelar el cambio de modo: los talles, las cantidades y el estado siguen igual.
+- Variantes guardadas en una prenda de marca de terceros: no se muestran en la ficha, no cuentan como variantes en los conteos de variantes ni en los avisos de borrado —sus fotos sí se cuentan en el aviso de fotos y se borran con la prenda— y no se ofrecen en filtros ni en stock; el movimiento de esa prenda a una marca propia se rechaza siempre mientras tenga variantes o filas de stock guardadas, porque la app no ofrece forma de quitarlas, así que no hay vía para exponerlas.
+- Filas de stock viejas en una prenda de marca de terceros (dato de ejemplo, no editable desde la app): la ficha sigue mostrando «Ficha técnica» sin cantidades y el movimiento de esa prenda a una marca propia se rechaza siempre mientras tenga esas filas, aunque estén en 0, y no se borra nada.
+- Conjunto: no tiene talle único, columna «Único» ni tabla de stock.
 - Prenda sin variantes y sin fila guardada «Sin variante»: la tabla de stock muestra la fila editable «Sin variante» en 0; guardar 0 no crea la fila guardada, y guardar una cantidad mayor que 0 la crea y la persiste. Con variantes ya cargadas y sin fila guardada «Sin variante», la fila no se muestra.
 - Total exactamente 0 («Sin stock»), 1 y 6 («Poco stock») y 7 («Con stock»).
 - Cantidad guardada como 0; intento de guardar −1, 2,5 o 2.5 (decimal) y «dos» (se rechazan con su mensaje).
@@ -104,6 +129,9 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - Se elimina una prenda con stock: el aviso informa el total de unidades de la prenda.
 - Se elimina una marca o una carpeta con prendas con stock, incluidas prendas archivadas: el aviso informa el total de unidades; los conjuntos no suman unidades propias.
 - Se mueve a una marca de terceros una prenda de tipo prenda con stock mayor que 0 (se rechaza) y una con todo el stock en 0 (se permite).
+- Se intenta mover a una marca de terceros una prenda propia con variantes y todo el stock en 0: se rechaza y se pide quitarlas primero; una prenda sin variantes con el stock en 0 se mueve.
+- Se intenta mover a una marca propia una prenda de terceros con variantes guardadas: se rechaza siempre y se informa que no hay forma de quitarlas desde la app (son datos viejos de ejemplo: en la base de ejemplo de desarrollo se limpian con una base nueva y en una base real, a mano), aunque el stock esté en 0.
+- Se intenta mover a una marca propia una prenda de terceros con filas de stock guardadas y sin variantes: se rechaza siempre mientras tenga esas filas, aunque el total esté en 0, y no se borra ninguna fila ni cantidad.
 - Se intenta mover una carpeta a otra marca: se rechaza con stock en su subárbol (sin importar el total) y se rechaza igual con todas las filas en 0, porque una carpeta nunca cambia de marca.
 - Se mueve una prenda con stock dentro de marcas propias: conserva todas las cantidades.
 - Se intenta mover a una marca de terceros una prenda que es pieza de un conjunto con stock mayor que 0: además de rechazarse, el conjunto no cambia. Si su stock está en 0 el movimiento se permite: la pieza deja de ser de marca propia y el conjunto puede cambiar su total calculado o quedarse sin estado de stock (RF-3, RF-4).
@@ -118,11 +146,14 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - Conjunto con una pieza archivada que tiene stock: la pieza cuenta para el total y se ve marcada como archivada.
 - Eliminar un conjunto: no toca el stock de sus piezas.
 - Prenda con muchos talles y variantes: la tabla de stock se desplaza de costado dentro de su caja y la página no se mueve.
+- Prenda de talle único en una carpeta o en Inicio: el estado es el mismo de la ficha y no muestra talles numéricos.
 - Intento de cargar stock en un talle que no está en la ficha: no se ofrece y se rechaza.
+- Intento de cargar un talle numérico en una prenda de talle único: no se ofrece y se rechaza.
 
 ## Relación con la spec 001
 
-- **Extiende RF-58 (talles):** los talles siguen siendo de la prenda, opcionales, enteros positivos, sin repetir y de menor a mayor; esta spec define que son los únicos talles de la tabla de stock y que cada uno puede llevar una cantidad por variante y, si existe, en la fila «Sin variante».
+- **Extiende RF-58 y RF-64 a RF-66 (talles):** los talles siguen siendo de la prenda, opcionales, enteros positivos, sin repetir y de menor a mayor, o de talle único; esta spec define que son los únicos talles de la tabla de stock, que cada uno puede llevar una cantidad por variante y, si existe, en la fila «Sin variante», que una prenda de talle único usa una sola columna «Único» y que cambiar de modo borra los talles numéricos y sus etiquetas y todas las filas y cantidades del modo anterior (RF-33 a RF-35).
+- **Respeta RF-26 (variantes):** las prendas de marcas de terceros no ofrecen variantes y las que ya tuvieran guardadas se ignoran (no se muestran en la ficha, no cuentan como variantes en los conteos de variantes ni en los avisos de borrado, aunque sus fotos sí se cuentan en el aviso de fotos y se borran con la prenda, y no se ofrecen en filtros ni en stock), así que su tabla de stock no cambia: siguen sin stock editable y sin cantidades; además, el movimiento con variantes o filas de stock guardadas entre tipos de marca se rechaza (RF-31), así que no hay vía para exponer esas variantes (RF-1, RF-20).
 - **Precisa RF-38 (conjunto):** el conjunto sigue sin talles, sin variantes y sin stock propio ni editable, pero muestra un total calculado de sus piezas propias cuando está en una marca propia y tiene al menos una (RF-3, RF-4, RF-5). La ficha del conjunto no gana campos nuevos: solo el total calculado y su etiqueta de estado.
 - **Extiende RF-52 (pieza archivada):** una pieza archivada se sigue viendo marcada dentro del conjunto y, además, su stock cuenta para el total calculado (RF-5).
 - **Extiende RF-35 (eliminar prenda):** el aviso de borrado suma la cantidad de unidades de stock (RF-29), sin cambiar lo que ya informa de variantes y fotos.
@@ -149,27 +180,29 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 
 ## Criterios de finalización
 
-- [ ] Una prenda de marca propia muestra la tabla de stock con sus talles de menor a mayor, y una de marca de terceros muestra «Ficha técnica» sin cantidades, sin tabla y sin campos de edición.
-- [ ] Una prenda sin talles avisa que primero hay que agregarlos, no muestra filas para cargar cantidades y su estado es «Sin stock».
-- [ ] Cada cantidad se guarda por talle de la ficha y, si la prenda tiene variantes, por variante; la fila «Sin variante» existe solo si se guardó una cantidad mayor que 0 sin variantes, se ve, se edita y cuenta, y sobrevive al borrado de todas las variantes.
-- [ ] Guardar 0 se acepta; −1, 2,5, «dos» y el campo vacío o con solo espacios se rechazan con un mensaje que explica el motivo, y el campo vacío pide escribir un número entero.
-- [ ] Agregar un talle a una prenda con variantes lo muestra en 0 en cada variante y en «Sin variante» si existe; un talle que no está en la ficha no se puede cargar.
-- [ ] Agregar una variante a una prenda que ya tiene otras la muestra en 0 en todos los talles.
-- [ ] Reabrir la ficha muestra las cantidades tal como quedaron, y después de un valor inválido sigue el último entero válido.
-- [ ] El total de una prenda suma todas sus combinaciones y la etiqueta es «Sin stock» con 0, «Poco stock» de 1 a 6 y «Con stock» desde 7; la misma cuenta se usa en la ficha y en las listas.
-- [ ] La misma etiqueta de estado se ve en la ficha y en las listas de Inicio y de carpeta.
-- [ ] Una prenda sin variantes carga stock por talle, y al agregar la primera variante el stock anterior sigue en «Sin variante» y la variante nueva empieza en 0.
-- [ ] El total de un conjunto es el mínimo de los totales de sus piezas propias y usa el mismo umbral de 0 / 1–6 / 7+; un conjunto de una sola pieza da el total de esa pieza; las piezas de terceros no suman y las archivadas cuentan y se ven marcadas.
-- [ ] Un conjunto sin piezas propias, vacío o en una marca de terceros no muestra total ni estado de stock.
-- [ ] Eliminar una variante con stock, quitar un talle con stock, eliminar una prenda con stock y eliminar una marca o carpeta con stock piden confirmación e informan cuántas unidades se pierden; editar una cantidad, incluso a 0, se guarda sin confirmación.
-- [ ] Mover a una marca de terceros una prenda con stock se rechaza hasta que el stock esté en 0, mientras que mover una carpeta a otra marca se rechaza siempre, con o sin stock; mover dentro de marcas propias conserva el stock.
-- [ ] Archivar y desarchivar una prenda conserva sus cantidades.
-- [ ] Ninguna pantalla muestra historial de stock ni autor de un cambio.
-- [ ] En la vista de 390 píxeles la página no se desplaza de costado, la tabla de stock se desplaza solo dentro de su caja y los botones, las celdas y los campos miden al menos 44 píxeles de área táctil.
-- [ ] Todos los textos de la interfaz están en español.
-- [ ] Actualizar la app con stock cargado conserva las cantidades, las variantes y los talles.
-- [ ] La tabla de trazabilidad está completa: cada RF y RNF tiene su test o su prueba manual.
-- [ ] No quedan dudas abiertas.
+- [x] Una prenda de marca propia muestra la tabla de stock con sus talles de menor a mayor, y una de marca de terceros muestra «Ficha técnica» sin cantidades, sin tabla y sin campos de edición.
+- [x] Una prenda numérica sin talles avisa que primero hay que agregarlos, no muestra filas para cargar cantidades y su estado es «Sin stock».
+- [x] Cada cantidad se guarda por talle de la ficha y, si la prenda tiene variantes, por variante; la fila «Sin variante» existe solo si se guardó una cantidad mayor que 0 sin variantes, se ve, se edita y cuenta, y sobrevive al borrado de todas las variantes.
+- [x] Guardar 0 se acepta; −1, 2,5, «dos» y el campo vacío o con solo espacios se rechazan con un mensaje que explica el motivo, y el campo vacío pide escribir un número entero.
+- [x] Agregar un talle a una prenda con variantes lo muestra en 0 en cada variante y en «Sin variante» si existe; un talle que no está en la ficha no se puede cargar.
+- [x] Agregar una variante a una prenda que ya tiene otras la muestra en 0 en todos los talles.
+- [x] Una prenda de talle único muestra una sola columna «Único», con una cantidad por variante y la fila «Sin variante» si corresponde; el total, el estado y el umbral son los mismos de una prenda numérica.
+- [x] Cambiar de numérico a único y de único a numérico pide una sola confirmación e informa la suma de unidades que se pierde —incluida «Sin variante»—; al confirmar se borran los talles numéricos y sus etiquetas y todas las filas y cantidades del modo anterior (o la columna «Único» con su stock), la tabla muestra el nuevo modo vacío y volver al modo anterior no recupera nada; al cancelar no cambia nada.
+- [x] Reabrir la ficha muestra las cantidades tal como quedaron, y después de un valor inválido sigue el último entero válido.
+- [x] El total de una prenda suma todas sus combinaciones y la etiqueta es «Sin stock» con 0, «Poco stock» de 1 a 6 y «Con stock» desde 7; la misma cuenta se usa en la ficha y en las listas.
+- [x] La misma etiqueta de estado se ve en la ficha y en las listas de Inicio y de carpeta.
+- [x] Una prenda sin variantes carga stock por talle, y al agregar la primera variante el stock anterior sigue en «Sin variante» y la variante nueva empieza en 0.
+- [x] El total de un conjunto es el mínimo de los totales de sus piezas propias y usa el mismo umbral de 0 / 1–6 / 7+; un conjunto de una sola pieza da el total de esa pieza; las piezas de terceros no suman y las archivadas cuentan y se ven marcadas.
+- [x] Un conjunto sin piezas propias, vacío o en una marca de terceros no muestra total ni estado de stock.
+- [x] Eliminar una variante con stock, quitar un talle con stock, eliminar una prenda con stock y eliminar una marca o carpeta con stock piden confirmación e informan cuántas unidades se pierden; editar una cantidad, incluso a 0, se guarda sin confirmación.
+- [x] Mover a una marca de terceros una prenda con stock se rechaza hasta que el stock esté en 0, y mover una prenda propia con variantes a una marca de terceros se rechaza hasta quitarlas; mover una prenda de terceros con variantes o filas de stock guardadas a una marca propia se rechaza siempre, porque no hay forma de quitarlas en la app; mover una carpeta a otra marca se rechaza siempre, con o sin stock; mover dentro de marcas propias conserva el stock.
+- [x] Archivar y desarchivar una prenda conserva sus cantidades.
+- [x] Ninguna pantalla muestra historial de stock ni autor de un cambio.
+- [x] En la vista de 390 píxeles la página no se desplaza de costado, la tabla de stock se desplaza solo dentro de su caja y los botones, las celdas y los campos miden al menos 44 píxeles de área táctil.
+- [x] Todos los textos de la interfaz están en español.
+- [x] Actualizar la app con stock cargado conserva las cantidades, las variantes, los talles y el modo de talles de cada prenda.
+- [x] La tabla de trazabilidad está completa: cada RF y RNF tiene su test o su prueba manual.
+- [ ] No quedan dudas abiertas (por el borde de las filas de stock en 0 y la dependencia Android de RNF-4).
 
 La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista es el resumen de aceptación. RF-23 y RF-26 se verifican a mano, no con un test.
 
@@ -177,12 +210,12 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 
 | RF | Verificación |
 | --- | --- |
-| RF-1 | Test: prenda de marca propia acepta stock; prenda de marca de terceros no muestra tabla de stock y su ficha muestra «Ficha técnica» sin cantidades ni edición. |
-| RF-2 | Test: guardar stock en una prenda con dos variantes y dos talles deja una cantidad por cada combinación; guardar sin variantes crea la fila «Sin variante», que se edita, cuenta y sigue después de borrar todas las variantes. Además: una prenda sin variantes y sin fila guardada muestra la fila editable «Sin variante» en 0; guardar 0 no crea la fila guardada; guardar una cantidad mayor que 0 la crea y la persiste; una prenda con variantes no muestra la fila «Sin variante» si no existe. |
+| RF-1 | Test: prenda de marca propia acepta stock; prenda de marca de terceros no muestra tabla de stock y su ficha muestra «Ficha técnica» sin cantidades ni edición; una prenda de terceros con variantes ignoradas y sus fotos se comporta como en RF-26 y el movimiento entre tipos de marca se rechaza (RF-31). |
+| RF-2 | Test: guardar stock en una prenda con dos variantes y dos talles deja una cantidad por cada combinación; guardar sin variantes crea la fila «Sin variante», que se edita, cuenta y sigue después de borrar todas las variantes; en una prenda de talle único la misma cantidad se guarda en una sola columna «Único». Además: una prenda sin variantes y sin fila guardada muestra la fila editable «Sin variante» en 0; guardar 0 no crea la fila guardada; guardar una cantidad mayor que 0 la crea y la persiste; una prenda con variantes no muestra la fila «Sin variante» si no existe. |
 | RF-3 | Test: conjunto de marca propia con piezas propias de totales 8 y 3 muestra 3; una pieza de terceros no cambia el total; un conjunto sin piezas propias, vacío o en marca de terceros no muestra total. |
 | RF-4 | Test: conjunto sin piezas propias, conjunto vacío y conjunto en una marca de terceros no muestran estado de stock. |
 | RF-5 | Test: conjunto con una pieza propia archivada de 5 unidades y otra de 8 muestra 5 y la pieza archivada marcada. |
-| RF-6 | Test: la tabla muestra 85, 90 y 95 de menor a mayor; un talle que no está en la ficha no se puede cargar. |
+| RF-6 | Test: la tabla muestra 85, 90 y 95 de menor a mayor; un talle que no está en la ficha no se puede cargar; en una prenda de talle único muestra solo la columna «Único» y no un talle numérico. |
 | RF-7 | Test: prenda sin talles muestra el aviso de agregar talles, ninguna fila de stock y el estado «Sin stock». |
 | RF-8 | Test: agregar un talle a una prenda con dos variantes lo muestra con 0 en ambas y en «Sin variante» si existe. |
 | RF-9 | Test: prenda sin variantes guarda stock por talle y lo recupera al reabrir. |
@@ -206,12 +239,15 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 | RF-27 | Test: eliminar una variante con 4 unidades informa 4 y no borra hasta confirmar; la fila «Sin variante» no suma a ese conteo. |
 | RF-28 | Test: quitar un talle con stock en dos variantes y en «Sin variante» informa la suma de todas esas unidades y no lo quita hasta confirmar. |
 | RF-29 | Test: el aviso de borrar una prenda con stock informa el total de unidades (RF-21), además de los conteos de variantes y fotos. |
-| RF-30 | Test: el aviso de borrar una marca y una carpeta informa el total de unidades, incluidas las de prendas archivadas y sin unidades propias de conjuntos, además de los conteos de la spec 001. |
-| RF-31 | Test: mover a una marca de terceros una prenda de tipo prenda con 2 unidades → error; con 0 se mueve; mover una carpeta a otra marca se rechaza con `FOLDER_OTHER_BRAND` con stock en su subárbol y también con todas las filas en 0 (test de regresión de la regla que ya existe en la spec 001); mover dentro de marcas propias conserva el stock. |
+| RF-30 | Test: el aviso de borrar una marca y una carpeta informa el total de unidades, incluidas las de prendas archivadas y sin unidades propias de conjuntos, además de los conteos de la spec 001, sin contar las variantes ignoradas en marcas de terceros. |
+| RF-31 | Test: mover a una marca de terceros una prenda de tipo prenda con 2 unidades → error; con 0 se mueve; una prenda propia con variantes y stock en 0 → error hasta quitar las variantes; una prenda de terceros con variantes de ejemplo y stock en 0 que se intenta mover a una marca propia → error siempre, porque no hay forma de quitarlas en la app; una prenda de terceros con filas de stock guardadas y sin variantes que se intenta mover a una marca propia → error siempre, aunque el total esté en 0, sin borrar ninguna fila; las variantes ignoradas en una marca de terceros no cuentan como variantes en los conteos de variantes ni en los avisos de borrado, pero sus fotos sí se cuentan en el aviso de fotos y bloquean el paso a una marca propia; mover una carpeta a otra marca se rechaza con `FOLDER_OTHER_BRAND` con stock en su subárbol y también con todas las filas en 0 (test de regresión de la regla que ya existe en la spec 001); mover dentro de marcas propias conserva el stock. |
 | RF-32 | Test: archivar una prenda con stock y desarchivarla conserva las cantidades y la etiqueta. |
+| RF-33 | Test: una prenda de tipo prenda de talle único sin variantes muestra «Único» y «Sin variante»; con dos variantes, una celda por variante; el total suma todo y los cortes 0 / 1–6 / 7+ dan las mismas etiquetas; una prenda numérica no muestra la columna «Único» y un conjunto no tiene ninguna de las dos. |
+| RF-34 | Test: cambiar de numérico a único con 5 en el 90 y 3 en el 95 informa 8 unidades con una sola confirmación y no cambia nada hasta confirmar; de único a numérico informa las unidades de «Único»; con todo en 0 informa 0. |
+| RF-35 | Test: al confirmar el cambio se borran los talles numéricos y sus etiquetas y todas las filas y cantidades del modo anterior (o la columna «Único» y su stock), la tabla muestra el nuevo modo vacío y al volver no reaparecen ni recuperan cantidades; al cancelar, talles, cantidades y estado siguen igual. |
 | RNF-1 | Manual: revisar la ficha con varios talles y variantes a 390 px; la página no se desplaza de costado, la tabla sí dentro de su caja y los botones, celdas y campos miden al menos 44 px. |
 | RNF-2 | Manual: recorrer las pantallas con stock y comprobar que todos los textos están en español. |
-| RNF-3 | Manual: actualizar la app con stock, variantes y talles cargados y verificar que todo sigue igual. |
+| RNF-3 | Manual: actualizar la app con stock, variantes y talles cargados, incluida una prenda de talle único con stock y una numérica con «Sin variante», y verificar que todo sigue igual y que el modo de talles se conserva. |
 | RNF-4 | Manual: con las 500 prendas de RNF-2 de la 001, abrir una carpeta y comprobar que calcular el estado no agrega demora. |
 
 ## Decisiones tomadas
@@ -226,7 +262,7 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 - **Conjunto sin stock propio:** en una marca propia, con al menos una pieza de marca propia, muestra el mínimo de los totales de esas piezas, que es cuántos conjuntos completos se pueden armar; las piezas de terceros no entran y las archivadas sí cuentan porque su stock existe y siguen en el conjunto. Sin piezas propias, vacío o en una marca de terceros, no muestra ni total ni etiqueta. Es un dato calculado, no un stock que se edite (RF-3, RF-4, RF-5).
 - **La etiqueta del conjunto usa el mismo umbral:** el total calculado se lee con RF-22: 0 es «Sin stock», de 1 a 6 es «Poco stock» y 7 o más es «Con stock», también para un conjunto de una sola pieza (RF-3, RF-22).
 - **Listas: misma etiqueta que la ficha:** el estado se ve en Inicio y en la carpeta sin abrir la prenda. Un conjunto sin piezas propias, vacío o de terceros no muestra etiqueta de stock; el conjunto conserva su etiqueta «Conjunto» y, cuando corresponde, muestra además el estado calculado (RF-25). Los chips de filtro son de la spec 003.
-- **Mover una prenda a terceros con stock se rechaza:** las marcas de terceros no llevan stock y el tipo de marca no se cambia, así que mover una prenda con stock lo ocultaría sin aviso; primero se deja en 0. Una prenda con todo el stock en 0 se puede mover y mover dentro de marcas propias conserva el stock (RF-31).
+- **Mover una prenda entre tipos de marca con stock o variantes se rechaza:** las marcas de terceros no llevan stock ni variantes y el tipo de marca no se cambia, así que mover una prenda con stock o con variantes las ocultaría sin aviso. Al pasar a terceros primero se deja el stock en 0 y se quitan las variantes, porque en la prenda propia se ven y se pueden quitar; al pasar de terceros a propia el movimiento se rechaza siempre mientras tenga variantes o filas de stock guardadas, porque la app no las muestra ni las edita y no ofrece forma de borrarlas: son datos viejos de ejemplo, que en la base de ejemplo de desarrollo se limpian con una base nueva y en una base real, a mano. Una prenda propia sin variantes y con todo el stock en 0 se puede mover, y mover dentro de marcas propias conserva el stock (RF-31, spec 001, RF-26).
 - **Una carpeta nunca cambia de marca:** el árbol de carpetas vive dentro de una marca (spec 001, RF-5 y RF-11), así que mover una carpeta a otra marca se rechaza siempre, con o sin stock, incluido el caso de todo el subárbol en 0. Permitir el caso en 0 dejaría una carpeta de una marca colgada de otra, así que la 002 sigue la regla de la 001 en vez de abrir una excepción (RF-31).
 - **Toda pérdida de stock avisa cuánto se pierde:** al borrar una variante con stock, al quitar un talle con stock, al borrar una prenda y al borrar una marca o carpeta. Extiende los avisos de la spec 001 sin contradecirla, porque una pérdida silenciosa es lo más caro de recuperar a mano (RF-27 a RF-30).
 - **Corregir una cantidad, incluso a 0, no pide confirmación:** es una corrección directa del dato y el valor se escribe a propósito, así que no hay pérdida silenciosa; las confirmaciones quedan para las bajas por borrado: variante, talle, prenda, marca o carpeta (RF-12, RF-18, RF-27 a RF-30).
@@ -234,3 +270,5 @@ La tabla de trazabilidad es la cobertura completa de cada RF y RNF; esta lista e
 - **No hay un máximo de cantidad:** el caso de 9999 es solo un ejemplo; el stock se carga sin tope más allá de ser un entero de 0 en adelante (RF-19).
 - **Archivar no toca el stock:** se conserva y se vuelve a ver al desarchivar, igual que el resto de la ficha (RF-32).
 - **Sin historial ni autor:** en línea con RF-59 de la spec 001, no se registra quién cambió una cantidad ni cuándo; son dos personas con el mismo nivel de acceso y anotarlo sumaría pasos (RF-26).
+- **La columna «Único» es una columna de la misma tabla:** una prenda de talle único no inventa un talle numérico; muestra una sola columna «Único» con una cantidad por variante, y el total, el estado y el umbral son los mismos de siempre. Así no hay dos formas de contar el stock ni etiquetas nuevas (RF-33, RF-21, RF-22).
+- **Cambiar de modo de talles informa y borra, no reinterpreta:** un talle 90 no equivale a «Único», ni «Único» a un número; pasar cantidades de un modo al otro sería inventar unidades, y conservar talles numéricos ocultos haría dudar de qué tiene la prenda. Por eso el cambio pide una sola confirmación, informa la suma del modo anterior —incluida la fila «Sin variante»— y, al confirmar, borra los talles numéricos y sus etiquetas y todas las cantidades y filas del modo anterior (o la columna «Único» y su stock); la tabla muestra el nuevo modo vacío, al volver a numérico la ficha queda sin talles y cancelar no toca nada (RF-34, RF-35, spec 001, RF-66).

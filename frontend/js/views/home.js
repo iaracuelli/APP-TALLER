@@ -1,4 +1,4 @@
-// Inicio: buscador global, filtros, chips y lista de prendas y conjuntos.
+// Inicio: buscador y filtros; sin búsqueda, tarjetas de marcas, Archivadas y últimas 4.
 
 import { loadHome } from "../data.js";
 import {
@@ -21,6 +21,11 @@ import {
   tag,
   thumbnail,
 } from "../ui.js";
+import {
+  getViewMode,
+  onViewModeChange,
+  viewModeControl,
+} from "../view-mode.js";
 
 const SEARCH_DELAY = 250;
 
@@ -32,21 +37,27 @@ let searchTimer = null;
 let viewToken = 0;
 let loaded = false;
 let nodes = null;
+let lastData = null;
+
+function garmentTags(data) {
+  const stock = stockTag(data.stock ?? data.garment.stock);
+  const tags = [];
+
+  if (data.garment.kind === "conjunto") {
+    tags.push(tag("Conjunto", "conjunto"));
+  }
+  if (stock) {
+    tags.push(stock);
+  }
+  return tags;
+}
 
 function garmentRow(data) {
   const { garment } = data;
   const path = (data.path || []).join(" > ");
   const photo = data.photo || garment.photos?.[0] || null;
   const alt = photo?.alt || `Foto de ${garment.name}`;
-  const stock = stockTag(data.stock ?? garment.stock);
-  const tags = [];
-
-  if (garment.kind === "conjunto") {
-    tags.push(tag("Conjunto", "conjunto"));
-  }
-  if (stock) {
-    tags.push(stock);
-  }
+  const tags = garmentTags(data);
 
   return el("li", {}, [
     el(
@@ -63,6 +74,30 @@ function garmentRow(data) {
           tags.length ? el("span", { className: "row-tags" }, tags) : null,
         ]),
         el("span", { className: "row-chevron" }, [icon("chevron", 20)]),
+      ],
+    ),
+  ]);
+}
+
+function garmentCard(data) {
+  const { garment } = data;
+  const photo = data.photo || garment.photos?.[0] || null;
+  const alt = photo?.alt || `Foto de ${garment.name}`;
+  const tags = garmentTags(data);
+
+  return el("li", {}, [
+    el(
+      "a",
+      {
+        className: "garment-card",
+        attrs: { href: `#/prendas/${garment.id}` },
+      },
+      [
+        thumbnail(photo, alt, "card-thumb", 200),
+        el("span", { className: "card-text" }, [
+          el("span", { className: "card-title", text: garment.name }),
+          tags.length ? el("span", { className: "row-tags" }, tags) : null,
+        ]),
       ],
     ),
   ]);
@@ -109,54 +144,126 @@ function paramsFrom(current) {
   };
 }
 
-function emptyResult(data) {
-  if (hasActiveSearch(filters)) {
-    return emptyState(
-      "Ningún resultado",
-      "Probá con otra palabra o quitá los filtros.",
-      el("button", {
-        className: "button secondary",
-        attrs: { type: "button" },
-        text: "Limpiar todo",
-        onClick: resetAll,
-      }),
-    );
-  }
-
-  const noBrands = (data.filters?.brands || []).length === 0;
+function emptyResult() {
   return emptyState(
-    noBrands ? "Todavía no hay marcas" : "Todavía no hay prendas",
-    noBrands
-      ? "Creá una marca, una carpeta y tu primera prenda."
-      : "Abrí una marca, creá una carpeta y agregá tu primera prenda.",
-    el("a", {
+    "Ningún resultado",
+    "Probá con otra palabra o quitá los filtros.",
+    el("button", {
       className: "button secondary",
-      attrs: { href: "#/marcas" },
-      text: noBrands ? "Crear la primera marca" : "Ir a Marcas",
+      attrs: { type: "button" },
+      text: "Limpiar todo",
+      onClick: resetAll,
     }),
   );
 }
 
+function brandCards(brands) {
+  return el(
+    "ul",
+    { className: "card-grid brand-grid", attrs: { "aria-label": "Marcas" } },
+    brands.map((brand) =>
+      el("li", {}, [
+        el(
+          "a",
+          {
+            className: "brand-card",
+            attrs: { href: `#/marcas/${brand.id}` },
+          },
+          [
+            el("span", { className: "brand-card-icon" }, [icon("tag", 22)]),
+            el("span", { className: "brand-card-name", text: brand.name }),
+          ],
+        ),
+      ]),
+    ),
+  );
+}
+
+function latestSection(latest) {
+  // Siempre miniaturas: la preferencia de vista no se aplica a este bloque.
+  return el("section", { className: "home-section" }, [
+    el("h2", { className: "section-label", text: "Últimas agregadas" }),
+    el(
+      "ul",
+      {
+        className: "card-grid",
+        attrs: { "aria-label": "Últimas prendas agregadas" },
+      },
+      latest.map(garmentCard),
+    ),
+  ]);
+}
+
+function renderDefault(data) {
+  const brands = data.filters?.brands || [];
+  const latest = data.latest || [];
+  const children = [];
+
+  if (brands.length === 0) {
+    children.push(
+      emptyState(
+        "Todavía no hay marcas",
+        "Creá una marca, una carpeta y tu primera prenda.",
+        el("a", {
+          className: "button secondary",
+          attrs: { href: "#/marcas" },
+          text: "Crear la primera marca",
+        }),
+      ),
+    );
+  } else {
+    children.push(el("h2", { className: "section-label", text: "Marcas" }));
+    children.push(brandCards(brands));
+  }
+
+  // Archivadas se ofrece también en los dos estados vacíos (RF-18, 001 RF-50).
+  children.push(archivedAccess());
+
+  if (brands.length > 0) {
+    children.push(
+      latest.length > 0
+        ? latestSection(latest)
+        : emptyState(
+            "Todavía no hay prendas",
+            "Abrí una marca, creá una carpeta y agregá tu primera prenda.",
+            el("a", {
+              className: "button secondary",
+              attrs: { href: "#/marcas" },
+              text: "Ir a Marcas",
+            }),
+          ),
+    );
+  }
+
+  nodes.defaultArea.replaceChildren(...children);
+}
+
 function renderResults(data) {
+  lastData = data;
   const total = data.total ?? data.results.length;
   nodes.countStrong.textContent = String(total);
   nodes.countWord.textContent = total === 1 ? "prenda" : "prendas";
 
   if (data.results.length === 0) {
-    nodes.results.replaceChildren(emptyResult(data));
+    nodes.results.replaceChildren(emptyResult());
     return;
   }
 
+  const grid = getViewMode() === "grid";
   nodes.results.replaceChildren(
     el(
       "ul",
-      { className: "list", attrs: { "aria-label": "Lista de prendas" } },
-      data.results.map(garmentRow),
+      {
+        className: grid ? "card-grid" : "list",
+        attrs: { "aria-label": "Lista de prendas" },
+      },
+      data.results.map(grid ? garmentCard : garmentRow),
     ),
   );
 }
 
 function updateChrome() {
+  const searching = hasActiveSearch(filters);
   const count = activeFilterCount(filters);
   nodes.filterButton.textContent = count > 0 ? `Filtros (${count})` : "Filtros";
   nodes.filterButton.classList.toggle("is-active", count > 0);
@@ -168,8 +275,28 @@ function updateChrome() {
   );
   nodes.filterButton.disabled = !optionsLoaded;
   nodes.clearSearch.hidden = String(filters.q || "").trim() === "";
-  nodes.clearAll.hidden = !hasActiveSearch(filters);
+  nodes.clearAll.hidden = !searching;
+  nodes.defaultArea.hidden = searching;
+  nodes.summary.hidden = !searching;
+  nodes.viewModeBar.hidden = !searching;
+  nodes.results.hidden = !searching;
+  nodes.viewMode.sync();
   nodes.chips.replaceChildren(...filterChips(filters, options || {}));
+}
+
+onViewModeChange(() => {
+  if (!nodes || !isRouteActive(viewToken)) {
+    return;
+  }
+  nodes.viewMode.sync();
+  // Solo se vuelve a dibujar la misma lista: las últimas 4 son siempre miniaturas.
+  if (lastData && hasActiveSearch(filters)) {
+    renderResults(lastData);
+  }
+});
+
+function visibleResults() {
+  return hasActiveSearch(filters) ? nodes.results : nodes.defaultArea;
 }
 
 async function runSearch() {
@@ -180,7 +307,7 @@ async function runSearch() {
   const current = ++searchSeq;
   nodes.results.setAttribute("aria-busy", "true");
   if (!loaded) {
-    nodes.results.replaceChildren(loadingView("Buscando prendas…"));
+    visibleResults().replaceChildren(loadingView("Buscando prendas…"));
   }
 
   try {
@@ -191,13 +318,18 @@ async function runSearch() {
     loaded = true;
     options = data.filters || {};
     optionsLoaded = true;
-    renderResults(data);
+    lastData = data;
+    if (hasActiveSearch(filters)) {
+      renderResults(data);
+    } else {
+      renderDefault(data);
+    }
     updateChrome();
   } catch (error) {
     if (current !== searchSeq || !isRouteActive(viewToken)) {
       return;
     }
-    nodes.results.replaceChildren(errorView(error.message));
+    visibleResults().replaceChildren(errorView(error.message));
   } finally {
     if (current === searchSeq) {
       nodes.results.removeAttribute("aria-busy");
@@ -312,6 +444,14 @@ function buildHome() {
     clearAll,
   ]);
 
+  const viewMode = viewModeControl();
+  const viewModeBar = el("div", { className: "view-mode-bar" }, [viewMode]);
+
+  const defaultArea = el("div", {
+    className: "home-default",
+    attrs: { "aria-label": "Inicio" },
+  });
+
   const results = el("div", {
     className: "home-results",
     attrs: { id: "home-results", "aria-label": "Resultados" },
@@ -331,11 +471,15 @@ function buildHome() {
     countStrong,
     countWord,
     clearAll,
+    viewMode,
+    viewModeBar,
+    summary,
+    defaultArea,
     results,
   };
 
   updateChrome();
-  return [searchRow, chips, summary, results, archivedAccess()];
+  return [searchRow, chips, defaultArea, summary, viewModeBar, results];
 }
 
 export async function showHomeView(token) {
@@ -347,6 +491,7 @@ export async function showHomeView(token) {
     searchTimer = null;
   }
   loaded = false;
+  lastData = null;
 
   renderView(...buildHome());
   runSearch();

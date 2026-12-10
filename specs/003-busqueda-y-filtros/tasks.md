@@ -1,7 +1,9 @@
 # Tareas 003 · Búsqueda y filtros
 
-> Cinco tareas (T0 a T4), en orden: servicio puro → API y rendimiento → controles de la interfaz → resultados y estados vacíos → documentación de diseño y validación. Cada una empieza por sus tests (pytest o, en la interfaz, `node --check` y los casos anotados) y deja `pytest` en verde.
+> Cinco tareas implementadas (T0 a T4), más **T15 y T16** de los cambios de campo aprobados el 10/12/2026. Cada una empieza por sus tests (pytest o, en la interfaz, `node --check` y los casos anotados) y deja `pytest` en verde.
 > **Ninguna tarea se da por hecha con `pytest` en rojo.** Al terminar cada una se actualiza `MEMORY.md` (estado, decisiones nuevas y errores a evitar).
+>
+> **T13 y T14 no se repiten acá:** se implementan en `specs/001-fichas-y-carpetas/tasks.md` y cubren RF-6 (opciones de variante solo de marcas propias), RF-11 (una prenda de terceros no coincide por variante) y RF-12 (filtro «Único»). Esta spec agrega solo la vista de lista o miniaturas (T15) y el nuevo Inicio (T16); **T17 (guía de diseño y verificación final) y T18 (integración) también se detallan en la 001.** La numeración **T13–T18 es global del lote**: las tareas viejas de esta spec siguen siendo T0–T4 y no se renumeran.
 
 ---
 
@@ -127,7 +129,78 @@
 - [x] Buscar y filtrar no modifica fichas, fotos, variantes, talles, conjuntos ni stock (RNF-4), comprobado después de recorrer el guion.
 - [x] `pytest` en verde y `MEMORY.md` actualizado con el estado y las decisiones de esta spec.
 
-> **RNF-3 local (T4):** con 500 prendas no archivadas con fotos, en Chrome con vista móvil de 390 px, desde la navegación hasta la lista de 500, el contador «500 prendas» y las 7 miniaturas visibles cargadas: **331 ms** (API `/api/search`: 60 ms). En local no hace falta el fallback de paginación; la medición en el **Android real con Wi-Fi** del taller sigue pendiente y por eso este criterio queda sin marcar.
+> **Medición anterior de RNF-3 (T4, reemplazada por la unificada de T18):** con 500 prendas no archivadas con fotos, en Chrome con vista móvil de 390 px, desde la navegación hasta la lista de 500, el contador «500 prendas» y las 7 miniaturas visibles cargadas: **331 ms** (API `/api/search`: 60 ms). En local no hace falta el fallback de paginación; la medición en el **Android real con Wi-Fi** del taller sigue pendiente y por eso este criterio queda sin marcar.
+
+---
+
+> T15 y T16 se agregan después de T14 del lote (T14 vive en la 001); las tareas T0–T4 de esta spec no se renumeran.
+
+## T15 · Vista de lista o miniaturas
+
+**Objetivo:** elegir entre «Lista» y «Miniaturas» en los resultados de Inicio y en cada carpeta, con una sola preferencia por celular que se recuerde entre sesiones, sin tocar el texto, los filtros, el contador ni el orden. Las últimas 4 de Inicio son siempre miniaturas.
+
+**RF:** RF-31, RF-32 y RF-33 de la 003. Re-verifica RF-19 (el orden no cambia), RF-21 (mismas etiquetas y sin ruta en miniaturas), RF-24 (Archivadas no cambia) y RNF-1/RNF-2 (390 px, textos en español). No toca RNF-4: no escribe datos.
+
+**Archivos:** `frontend/js/view-mode.js` (nuevo: `getViewMode()`, `setViewMode()`, `onViewModeChange()` con `localStorage["taller.viewMode"]` y `try/catch`), `frontend/js/views/home.js` (botón de dos opciones solo con texto o filtros; render de lista o grilla), `frontend/js/views/folders.js` (mismo botón; grilla y paginación «Ver más prendas»), `frontend/js/ui.js` (reutilizar `thumbnail`, `stockTag`, `tag`; no duplicar etiquetas), `frontend/css/styles.css` (grilla de tarjetas, control segmentado de 44 px), `frontend/index.html` (solo si hace falta un contenedor), `docs/design.md` (T17 si la implementación se desvió).
+
+**Tests primero:** no aplica pytest (es interfaz y preferencia local). Antes de tocar el CSS:
+- Pasar `node --check` sobre `view-mode.js`, `home.js`, `folders.js` y `ui.js`.
+- Anotar los casos a revisar a 390 px:
+  1. Inicio sin búsqueda ni filtros: no aparece el botón; las últimas 4 están en miniatura.
+  2. Inicio con texto: aparece el botón; «Lista» muestra miniatura, nombre, ruta y etiquetas.
+  3. «Miniaturas» en los resultados: tarjeta con primera foto o placeholder, nombre y etiquetas, **sin ruta**.
+  4. Abrir una carpeta después de elegir miniaturas: la carpeta también se ve en miniaturas; «Ver más prendas» agrega las siguientes con la misma vista.
+  5. Cambiar a lista en la carpeta y volver a Inicio: los resultados de Inicio también quedan en lista.
+  6. Recargar/cerrar y abrir la app: la preferencia se recuerda.
+  7. Archivadas, la búsqueda de piezas de un conjunto y las subcarpetas no muestran el botón ni cambian de vista.
+  8. Cambiar de vista no altera texto, filtros aplicados, borrador de filtros, contador ni orden.
+- Escribir el test de contrato solo si aporta: por ejemplo, que `home.js` y `folders.js` lean la preferencia del mismo módulo y que la clave `taller.viewMode` aparezca una sola vez; si no, la validación es manual.
+
+**Hecho cuando:**
+- [x] `pytest` sigue en verde (no se toca el backend) y `node --check` pasa en los módulos tocados.
+- [x] El botón de dos opciones aparece en los resultados de Inicio (con texto o filtros) y en cada carpeta, y **no** aparece en Inicio sin búsqueda ni filtros.
+- [x] Una sola preferencia por celular se aplica a los resultados y a las carpetas, se recuerda entre sesiones y no hay una preferencia por marca, carpeta ni persona.
+- [x] Las últimas 4 de Inicio siguen siempre en miniatura y Archivadas no cambia.
+- [x] En miniaturas cada prenda o conjunto es una tarjeta con su primera foto o placeholder, nombre y, cuando corresponde, estado y «Conjunto», **sin ruta**; en lista se ve la ruta completa con «>».
+- [x] Cambiar de vista no toca texto, filtros, contador ni orden; la paginación de la carpeta conserva la vista elegida.
+- [x] A 390 px no hay scroll horizontal, cada opción mide al menos 44 px y los textos están en español (RNF-1, RNF-2).
+
+> **Verificación de T15:** `pytest` 539 en verde; `node --check` en `view-mode.js`, `home.js`, `folders.js` y `ui.js`. A 390 px: «Lista» 82×44 px y «Miniaturas» 118×44 px, sin scroll horizontal en Inicio con texto, carpeta y grilla con 25 prendas. La preferencia `taller.viewMode` se comparte y sobrevive a recargar; en Archivadas, la marca (subcarpetas) y los conjuntos no aparece. La paginación se probó en una base temporal con 25 prendas: «Ver más prendas» pasó de 24 a 25 tarjetas sin perder la vista. Las últimas 4 de Inicio las agregó T16 y T15 no aplica la preferencia al Inicio sin búsqueda.
+
+---
+
+## T16 · Nuevo Inicio: marcas, Archivadas y últimas 4
+
+**Objetivo:** que Inicio sin búsqueda ni filtros muestre las marcas como tarjetas, el acceso a Archivadas y hasta 4 prendas y conjuntos no archivados siempre en miniatura; la lista completa aparece solo al buscar o filtrar. El orden de las últimas 4 es por alta (id), de la más nueva a la más vieja.
+
+**RF:** RF-18, RF-19, RF-29 y RF-30 de la 003; RF-50 de la 001 (acceso a Archivadas). RNF-3 (carga inicial y peor caso de resultados). Re-verifica RF-16 (limpiar todo vuelve a este estado), RF-17 (ningún resultado) y RF-21/RF-22 (etiquetas).
+
+**Archivos:** `backend/services/search.py` (`home_latest(items, limit=4)` y la clave `latest` en la respuesta), `backend/app.py` (`GET /api/search` devuelve `latest`; sin consultas nuevas), `frontend/js/views/home.js` (tarjetas de marcas, acceso a Archivadas, últimas 4, estados vacíos y decisión de dibujar `results` solo con texto o filtros), `frontend/css/styles.css` (tarjetas de marca y miniaturas de las últimas 4), `backend/tests/test_search.py`, `backend/tests/test_search_api.py`, `backend/tests/test_performance.py`.
+
+**Tests primero:**
+- En `test_search.py`: `home_latest` devuelve 0, 1, 3 y 4 ítems según haya 0, 1, 3 y 5 prendas/conjuntos no archivados; una archivada no aparece y entra la siguiente; el orden es `id` descendente; una prenda editada, movida o desarchivada conserva su `id` y su lugar; `latest` no depende del texto ni de los filtros.
+- En `test_search_api.py`: sin texto ni filtros, la respuesta trae `latest` con la misma forma que `results` (`garment`, `path`, `photo`, `stock`), `total` exacto y `filters.brands` con todas las marcas, incluidas las vacías; una prenda archivada no está en `latest`; `latest` tiene como máximo 4; tocar una marca o una última no cambia el contrato (solo abre la pantalla). Los casos de «Todavía no hay marcas» y «Todavía no hay prendas» se cubren por `filters.brands` y `latest` vacíos.
+- En `test_performance.py`: `latest` no agrega consultas; la búsqueda sigue con 8 fijas (`big_queries == small_queries`, `<= 12`) y el presupuesto local se mantiene.
+- `pytest` completo en verde antes de tocar `home.js`.
+
+**Prueba manual (390 px):**
+1. Inicio sin texto ni filtros: buscador, botón de filtros, tarjetas de marcas, acceso a Archivadas y «Últimas agregadas» con hasta 4 en miniatura, con estado/«Ficha técnica» y «Conjunto»; la lista completa no aparece.
+2. Con 0, 1, 3 y 5 prendas no archivadas: se ven 0, 1, 3 y las 4 más nuevas; una archivada no aparece y entra la siguiente; desarchivar no la mueve de las últimas 4.
+3. Tocar una tarjeta de marca abre la marca; tocar una última abre su ficha; el acceso a Archivadas abre la vista.
+4. Base sin marcas: «Todavía no hay marcas» + «Crear la primera marca». Con marcas pero sin prendas o todas archivadas: tarjetas + «Todavía no hay prendas» + «Ir a Marcas».
+5. Escribir o aplicar un filtro: aparece la lista completa con contador y el botón de vista; «Limpiar todo» vuelve al estado de tarjetas y últimas 4.
+6. Medir RNF-3 en local con 500 prendas: (a) carga inicial hasta tarjetas y últimas 4 y (b) peor caso al elegir todas las marcas y los dos tipos, hasta lista, contador y miniaturas visibles; anotar los tiempos y dejar la medición del Android real pendiente si no se puede hacer.
+
+**Hecho cuando:**
+- [x] `pytest` en verde con `home_latest` y `latest` en el contrato; la respuesta no agrega consultas.
+- [x] Inicio sin texto ni filtros muestra tarjetas de marcas, acceso a Archivadas y hasta 4 no archivadas en miniatura, sin la lista completa.
+- [x] Las últimas 4 van de la más nueva a la más vieja por `id` (alta); editar, mover, archivar o desarchivar no cambia el alta; una archivada no aparece y entra la siguiente.
+- [x] Los tres estados vacíos se distinguen: sin marcas, con marcas pero sin prendas (incluidas todas archivadas) y «Ningún resultado» con texto/filtros.
+- [x] Con texto o filtros aparece la lista completa, el contador y el botón de vista; «Limpiar todo» vuelve al estado de tarjetas.
+- [x] A 390 px las tarjetas y las miniaturas no desbordan, no hay scroll horizontal y los controles miden al menos 44 px.
+- [x] RNF-3 queda medido en local y anotado; si no llega, se decide el fallback de paginación con la medición, no antes.
+
+> **Verificación de T16:** `pytest` **548** en verde (9 tests nuevos: 5 de `home_latest` en `test_search.py`, 4 del contrato `latest` y los dos vacíos de Inicio en `test_search_api.py`; `test_performance.py` comprueba que `latest` no agrega consultas y siguen 8 fijas). `node --check` en `home.js`, `view-mode.js`, `ui.js`, `filters.js` y `data.js`. A 390 px: tarjeta de marca 174×64 px, miniatura de las últimas 174×262, fila de Archivadas 358×64, buscador 275×46, «Filtros» 75×46 y el botón de vista 82×44 / 118×44; `scrollWidth` 390 en todos los estados. Manual: 5 no archivadas → 4 últimas; archivar la más nueva → entra la siguiente; 3, 1 y 0; desarchivar la más vieja no la mueve; todas archivadas → tarjetas + «Todavía no hay prendas» + «Ir a Marcas» + Archivadas; sin marcas → «Todavía no hay marcas» + «Crear la primera marca»; con texto → lista, contador y botón de vista, sin tarjetas ni últimas; «Limpiar todo» vuelve a las tarjetas. RNF-3 local se unificó en la medición de cierre de T18 (corpus de 500 activos con fotos reales; ver `specs/001-fichas-y-carpetas/tasks.md`); la medición en el Android real con Wi-Fi sigue pendiente y no se activa el fallback de paginación.
 
 ---
 

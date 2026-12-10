@@ -2,6 +2,8 @@
 
 > Cinco tareas (T0 a T4), en orden, una por área: modelo y servicio puro → API de la celda → estado en las respuestas → pérdidas y movimiento → pantalla. Cada una empieza por sus tests y deja `pytest` en verde.
 > **Ninguna tarea se da por hecha con `pytest` en rojo.** Al terminar cada una se actualiza `MEMORY.md` (estado, decisiones nuevas y errores a evitar).
+>
+> **Cambios de campo (09/12/2026):** aprobados. La 002 **no agrega tareas duplicadas**: RF-33 (columna «Único»), RF-34 (aviso de unidades al cambiar de modo) y RF-35 (borrado del stock del modo anterior) se implementan en **T14 de `specs/001-fichas-y-carpetas/tasks.md`**, porque el modo de talles vive en la prenda y la tabla de stock es el mismo componente. Las decisiones de representación (`stock.UNIQUE_TALLE = 0`), migración y cambio de modo están en `plan.md`; T13 de la 001 cubre además RF-31 (movimiento con variantes).
 
 ---
 

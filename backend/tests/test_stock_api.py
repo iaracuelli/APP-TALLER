@@ -2,6 +2,7 @@
 
 import pytest
 
+from backend.db import db
 from backend.models import Stock
 
 
@@ -749,3 +750,161 @@ def test_removing_a_size_with_rows_at_zero_needs_no_confirmation(client):
     opened = open_garment(client, garment["id"])
     assert opened["garment"]["talles"] == [90]
     assert all(row["talle"] != 95 for row in opened["stock"]["rows"])
+
+
+def test_seeded_stock_rows_of_a_third_party_garment_are_ignored_everywhere(
+    client, app
+):
+    brand = create_brand(client, "Terceros", "terceros")
+    folder = create_folder(client, "Ajenos", brand_id=brand["id"])
+    garment = create_garment(client, "Blusa", folder["id"], talles=[90])
+    with app.app_context():
+        db.session.add(
+            Stock(
+                prenda_id=garment["id"],
+                variante_id=None,
+                variante_key=0,
+                talle=90,
+                cantidad=8,
+            )
+        )
+        db.session.commit()
+
+    ficha = open_garment(client, garment["id"])["stock"]
+    folder_body = client.get(f"/api/folders/{folder['id']}").get_json()
+    searched = client.get("/api/search", query_string={"q": "Blusa"}).get_json()
+    client.post(f"/api/garments/{garment['id']}/archive")
+    archived = archived_garments(client)
+    garment_counts = client.get(
+        f"/api/garments/{garment['id']}/deletion-preview"
+    ).get_json()["counts"]
+    brand_counts = client.get(
+        f"/api/brands/{brand['id']}/deletion-preview"
+    ).get_json()["counts"]
+    folder_counts = client.get(
+        f"/api/folders/{folder['id']}/deletion-preview"
+    ).get_json()["counts"]
+
+    ficha_tecnica = {
+        "rows": [],
+        "total": 0,
+        "state": "ficha_tecnica",
+        "label": "Ficha técnica",
+        "editable": False,
+    }
+    assert ficha == ficha_tecnica
+    assert folder_body["garments"][0]["stock"] == summary_of(ficha_tecnica)
+    assert archived[0]["stock"] == summary_of(ficha_tecnica)
+    assert searched["results"][0]["stock"] == summary_of(ficha_tecnica)
+    assert garment_counts["stock"] == 0
+    assert brand_counts["stock"] == 0
+    assert folder_counts["stock"] == 0
+    with app.app_context():
+        assert Stock.query.count() == 1
+
+
+def make_unique_garment(client, *, brand_type="propia"):
+    brand = create_brand(client, brand_type=brand_type)
+    folder = create_folder(client, "Vestidos", brand_id=brand["id"])
+    return create_garment(client, "Blusa", folder["id"], size_mode="unique")
+
+
+def test_a_unique_garment_saves_and_reads_the_unique_column(client):
+    garment = make_unique_garment(client)
+
+    response = save_stock(client, garment["id"], talle=0, cantidad=5)
+
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["cell"] == {
+        "variant_id": None,
+        "talle": 0,
+        "cantidad": 5,
+    }
+    assert response.get_json()["stock"] == {
+        "total": 5,
+        "state": "poco_stock",
+        "label": "Poco stock",
+    }
+    opened = open_garment(client, garment["id"])
+    assert opened["garment"]["size_mode"] == "unique"
+    assert opened["stock"]["rows"] == [
+        {"variant_id": None, "talle": 0, "cantidad": 5}
+    ]
+
+
+def test_a_unique_garment_rejects_a_numeric_size(client):
+    garment = make_unique_garment(client)
+
+    response = save_stock(client, garment["id"], talle=90, cantidad=2)
+
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "STOCK_UNKNOWN_SIZE"
+    assert open_garment(client, garment["id"])["stock"]["rows"] == []
+
+
+def test_a_numeric_garment_rejects_the_unique_column(client):
+    garment = make_garment(client, talles=(90,))
+
+    response = save_stock(client, garment["id"], talle=0, cantidad=2)
+
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "STOCK_UNKNOWN_SIZE"
+    assert open_garment(client, garment["id"])["stock"]["rows"] == []
+
+
+@pytest.mark.parametrize(
+    ("cantidad", "state", "label"),
+    [
+        (0, "sin_stock", "Sin stock"),
+        (1, "poco_stock", "Poco stock"),
+        (6, "poco_stock", "Poco stock"),
+        (7, "con_stock", "Con stock"),
+    ],
+)
+def test_the_unique_column_uses_the_same_thresholds(
+    client, cantidad, state, label
+):
+    garment = make_unique_garment(client)
+
+    save_stock(client, garment["id"], talle=0, cantidad=cantidad)
+
+    stock = open_garment(client, garment["id"])["stock"]
+    assert (stock["total"], stock["state"], stock["label"]) == (
+        cantidad,
+        state,
+        label,
+    )
+
+
+def test_a_unique_garment_keeps_the_unvariant_row_and_its_variants(client):
+    garment = make_unique_garment(client)
+
+    zero = save_stock(client, garment["id"], talle=0, cantidad=0)
+    assert zero.status_code == 200, zero.get_json()
+    assert open_garment(client, garment["id"])["stock"]["rows"] == []
+
+    save_stock(client, garment["id"], talle=0, cantidad=3)
+    rojo = create_variant(client, garment["id"], "Rojo")
+    save_stock(client, garment["id"], variant_id=rojo["id"], talle=0, cantidad=2)
+
+    stock = open_garment(client, garment["id"])["stock"]
+    assert stock["rows"] == [
+        {"variant_id": rojo["id"], "talle": 0, "cantidad": 2},
+        {"variant_id": None, "talle": 0, "cantidad": 3},
+    ]
+    assert stock["total"] == 5
+
+
+def test_a_unique_third_party_garment_still_shows_ficha_tecnica(client):
+    garment = make_unique_garment(client, brand_type="terceros")
+
+    stock = open_garment(client, garment["id"])["stock"]
+
+    assert stock == {
+        "rows": [],
+        "total": 0,
+        "state": "ficha_tecnica",
+        "label": "Ficha técnica",
+        "editable": False,
+    }
+    assert open_garment(client, garment["id"])["garment"]["size_mode"] == "unique"

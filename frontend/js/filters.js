@@ -79,7 +79,10 @@ function findLabel(items, key, value, prefix) {
   } else if (key === "variants") {
     label = optionLabel(items, (item) => sameValue(item.key, value), (item) => item.label);
   } else if (key === "sizes") {
-    label = String(value);
+    label = optionLabel(items, (item) => sameValue(item.value, value), (item) => item.label);
+    if (!label && sameValue(value, "unico")) {
+      label = "Único";
+    }
   } else if (key === "states") {
     label = optionLabel(items, (item) => sameValue(item.value, value), (item) => item.label);
   }
@@ -150,8 +153,8 @@ const SECTIONS = [
     key: "sizes",
     title: "Talle",
     list: (options) => options.sizes || [],
-    value: (item) => item,
-    label: (item) => String(item),
+    value: (item) => item.value,
+    label: (item) => item.label,
   },
   {
     key: "states",

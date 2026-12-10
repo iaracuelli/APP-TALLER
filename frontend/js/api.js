@@ -111,6 +111,7 @@ export function createGarment({
   description = "",
   fabric = "",
   talles = [],
+  sizeMode = "numeric",
 }) {
   return request("/api/garments", {
     method: "POST",
@@ -120,6 +121,7 @@ export function createGarment({
       description,
       fabric,
       talles,
+      size_mode: sizeMode,
     },
   });
 }
@@ -137,7 +139,7 @@ export function updateStock(garmentId, { variantId = null, talle, cantidad }) {
 
 export function updateGarment(
   id,
-  { name, description, fabric, talles, folderId, confirm = false } = {},
+  { name, description, fabric, talles, folderId, sizeMode, confirm = false } = {},
 ) {
   const body = {};
   if (name !== undefined) {
@@ -154,6 +156,9 @@ export function updateGarment(
   }
   if (folderId !== undefined) {
     body.folder_id = folderId;
+  }
+  if (sizeMode !== undefined) {
+    body.size_mode = sizeMode;
   }
   const query = confirm ? "?confirm=true" : "";
   return request(`/api/garments/${id}${query}`, { method: "PATCH", body });

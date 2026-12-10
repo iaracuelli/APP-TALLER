@@ -29,6 +29,7 @@ def garment(
     fabric="",
     folder_id=1,
     archived=False,
+    size_mode="numeric",
 ):
     return {
         "id": garment_id,
@@ -38,6 +39,7 @@ def garment(
         "fabric": fabric,
         "folder_id": folder_id,
         "archived": archived,
+        "size_mode": size_mode,
     }
 
 
@@ -374,6 +376,36 @@ def test_size_filter_works_for_third_party_and_excludes_sets():
     ) == [1]
 
 
+def test_the_unique_size_filter_matches_only_unique_garments_in_any_brand_type():
+    brands = [brand(1, "Taller"), brand(2, "Proveedor", "terceros")]
+    folders = [folder(1, "Vestidos", None, 1), folder(4, "Ropa", None, 2)]
+    garments = [
+        garment(1, "Blusa"),
+        garment(2, "Camisa", folder_id=4, size_mode="unique"),
+        garment(3, "Pollera", size_mode="unique"),
+        garment(4, "Look", kind="conjunto", size_mode="unique"),
+    ]
+    items = search.build_items(
+        garments,
+        brands,
+        folders,
+        sizes=[size(1, 90)],
+        stock_summaries={
+            1: stock.summary(0),
+            2: ficha_tecnica(),
+            3: stock.summary(2),
+        },
+    )
+
+    assert ids(search.filter_items(items, {"sizes": ["unico"]})) == [2, 3]
+    assert ids(search.filter_items(items, {"sizes": [90]})) == [1]
+    assert ids(search.filter_items(items, {"sizes": [90, "unico"]})) == [1, 2, 3]
+    assert ids(
+        search.filter_items(items, {"sizes": ["unico"], "brand_types": ["propia"]})
+    ) == [3]
+
+
+
 # --- Estado de stock --------------------------------------------------------
 
 
@@ -457,6 +489,7 @@ def test_sets_are_excluded_with_variant_or_size_filters():
 
     assert search.filter_items(items, {"variants": ["bebe"]}) == []
     assert search.filter_items(items, {"sizes": [90]}) == []
+    assert search.filter_items(items, {"sizes": ["unico"]}) == []
     assert search.filter_items(items, {"variants": ["bebe"], "sizes": [90]}) == []
 
 
@@ -650,7 +683,43 @@ def test_options_include_sizes_from_the_sheet_even_without_stock():
 
     options = search.build_options(items, brands, folders)
 
-    assert options["sizes"] == [90, 95]
+    assert options["sizes"] == [
+        {"value": 90, "label": "90"},
+        {"value": 95, "label": "95"},
+    ]
+
+
+def test_size_options_include_unique_only_when_a_live_garment_uses_it():
+    brands = [brand(1, "Taller")]
+    folders = [folder(1, "Vestidos")]
+    garments = [
+        garment(1, "Blusa", size_mode="unique"),
+        garment(2, "Camisa"),
+        garment(3, "Archivada", archived=True, size_mode="unique"),
+    ]
+    items = search.build_items(
+        garments,
+        brands,
+        folders,
+        sizes=[size(2, 90), size(3, 95)],
+        stock_summaries={1: stock.summary(0), 2: stock.summary(0)},
+    )
+
+    options = search.build_options(items, brands, folders)
+
+    assert options["sizes"] == [
+        {"value": 90, "label": "90"},
+        {"value": "unico", "label": "Único"},
+    ]
+
+
+def test_an_archived_unique_garment_does_not_offer_the_unique_option():
+    brands = [brand(1, "Taller")]
+    folders = [folder(1, "Vestidos")]
+    garments = [garment(1, "Guardada", archived=True, size_mode="unique")]
+    items = search.build_items(garments, brands, folders)
+
+    assert search.build_options(items, brands, folders)["sizes"] == []
 
 
 def test_options_have_folders_with_path_and_the_three_states():
@@ -700,6 +769,8 @@ def test_search_returns_results_total_and_filters_ready_to_serialize():
 
     assert result["total"] == 1
     assert result["total"] == len(result["results"])
+    assert set(result) == {"results", "total", "latest", "filters"}
+    assert result["latest"] == result["results"]
     assert result["results"] == [
         {
             "garment": {
@@ -707,6 +778,7 @@ def test_search_returns_results_total_and_filters_ready_to_serialize():
                 "name": "Blusa",
                 "kind": "prenda",
                 "folder_id": 1,
+                "size_mode": "numeric",
             },
             "path": ["Taller", "Vestidos"],
             "photo": photo,
@@ -732,3 +804,110 @@ def test_search_treats_a_blank_query_as_no_text():
 
     assert search.search(**snapshot, query="   ")["total"] == 2
     assert search.search(**snapshot, query="  vestido  ")["total"] == 1
+
+
+def test_variants_of_third_party_garments_do_not_match_nor_become_options():
+    brands = [brand(1, "Taller"), brand(2, "Marca ajena", "terceros")]
+    folders = [
+        folder(1, "Vestidos", brand_id=1),
+        folder(2, "Ajenos", brand_id=2),
+    ]
+    garments = [
+        garment(1, "Blusa", folder_id=1),
+        garment(2, "Camisa", folder_id=2),
+    ]
+    variants = [
+        variant(1, 1, "Rojo"),
+        variant(2, 2, "Rojo"),
+        variant(3, 2, "Verde"),
+    ]
+
+    items = search.build_items(garments, brands, folders, variants)
+
+    own, third = items
+    assert own["variants"] == ["rojo"]
+    assert third["variants"] == []
+    assert third["variant_names"] == []
+    assert ids(search.filter_items(items, {"variants": ["Rojo"]})) == [1]
+    assert ids(search.filter_items(items, {"variants": ["Verde"]})) == []
+    options = search.build_options(items, brands, folders)
+    assert [option["key"] for option in options["variants"]] == ["rojo"]
+
+
+# --- Últimas agregadas de Inicio (RF-18, RF-30) -----------------------------
+
+
+def latest_items(count, archived=()):
+    garments = [
+        garment(index, f"Prenda {index}", archived=index in archived)
+        for index in range(1, count + 1)
+    ]
+    return search.build_items(
+        garments, [brand(1, "Taller")], [folder(1, "Vestidos")]
+    )
+
+
+def latest_garment_ids(result):
+    return [item["garment"]["id"] for item in result]
+
+
+def test_home_latest_returns_zero_one_three_and_four_items():
+    assert search.home_latest([]) == []
+    assert latest_garment_ids(search.home_latest(latest_items(1))) == [1]
+    assert latest_garment_ids(search.home_latest(latest_items(3))) == [3, 2, 1]
+    assert latest_garment_ids(search.home_latest(latest_items(5))) == [5, 4, 3, 2]
+
+
+def test_home_latest_skips_archived_garments_and_promotes_the_next():
+    # Las archivadas no entran a los ítems y la siguiente más nueva ocupa su lugar.
+    assert latest_garment_ids(
+        search.home_latest(latest_items(6, archived={6}))
+    ) == [5, 4, 3, 2]
+    assert latest_garment_ids(
+        search.home_latest(latest_items(3, archived={2, 3}))
+    ) == [1]
+    assert search.home_latest(latest_items(2, archived={1, 2})) == []
+
+
+def test_home_latest_orders_by_rising_id_newest_first():
+    items = latest_items(4)
+    shuffled = [items[2], items[0], items[3], items[1]]
+
+    assert latest_garment_ids(search.home_latest(shuffled)) == [4, 3, 2, 1]
+    assert latest_garment_ids(search.home_latest(items, limit=2)) == [4, 3]
+
+
+def test_home_latest_keeps_the_creation_order_after_editing_or_moving():
+    items = latest_items(3)
+    # Renombrar o mover no cambia el id: el alta manda y el orden no se altera.
+    items[0]["name"] = "Zzz"
+    items[0]["path"] = ["Taller", "Otra"]
+    items[1]["name"] = "Aaa"
+
+    assert latest_garment_ids(search.home_latest(items)) == [3, 2, 1]
+
+
+def test_search_returns_latest_independent_of_text_and_filters():
+    snapshot = {
+        "garments": [
+            garment(1, "Blusa", description="Rojo"),
+            garment(2, "Vestido", description="Verde"),
+            garment(3, "Pollera", description="Azul"),
+            garment(4, "Camisa", description="Gris"),
+            garment(5, "Saco", description="Negro"),
+        ],
+        "brands": [brand(1, "Taller")],
+        "folders": [folder(1, "Vestidos")],
+    }
+
+    plain = search.search(**snapshot)
+    filtered = search.search(**snapshot, query="blusa")
+    brand_filtered = search.search(**snapshot, filters={"brands": [999]})
+
+    assert latest_garment_ids(plain["latest"]) == [5, 4, 3, 2]
+    assert latest_garment_ids(filtered["latest"]) == latest_garment_ids(plain["latest"])
+    assert latest_garment_ids(brand_filtered["latest"]) == latest_garment_ids(
+        plain["latest"]
+    )
+    assert filtered["total"] == 1
+    assert brand_filtered["total"] == 0

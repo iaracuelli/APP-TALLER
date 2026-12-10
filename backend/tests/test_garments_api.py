@@ -1,6 +1,11 @@
 """Tests de las rutas de prendas (RF-15 a RF-17, RF-31 a RF-36, RF-53 a RF-59)."""
 
+from pathlib import Path
+
 import pytest
+
+from backend.db import db
+from backend.models import Photo, Stock, Variant
 
 GARMENT_EMPTY_COUNTS = {"variants": 0, "photos": 0, "stock": 0}
 
@@ -61,6 +66,46 @@ def create_set(client, name, folder_id, piece_ids):
 
 def folder_garment_names(client, folder_id):
     return [garment["name"] for garment in open_folder(client, folder_id)["garments"]]
+
+
+def seed_variant(app, garment_id, name, *, filename=None):
+    """Sembrar a mano una variante que la app ya no ofrece en terceros (RF-26)."""
+    with app.app_context():
+        variant = Variant(garment_id=garment_id, name=name, name_key=name.lower())
+        db.session.add(variant)
+        db.session.flush()
+        if filename is not None:
+            (Path(app.config["UPLOAD_FOLDER"]) / filename).write_bytes(b"foto")
+            db.session.add(
+                Photo(
+                    garment_id=None,
+                    variant_id=variant.id,
+                    filename=filename,
+                    position=1,
+                )
+            )
+        db.session.commit()
+        return {"id": variant.id, "name": variant.name, "filename": filename}
+
+
+def seed_garment_photos(app, garment_id, filenames):
+    with app.app_context():
+        for position, filename in enumerate(filenames, start=1):
+            (Path(app.config["UPLOAD_FOLDER"]) / filename).write_bytes(b"foto")
+            db.session.add(
+                Photo(
+                    garment_id=garment_id,
+                    variant_id=None,
+                    filename=filename,
+                    position=position,
+                )
+            )
+        db.session.commit()
+
+
+def stored_rows(app, model):
+    with app.app_context():
+        return model.query.count()
 
 
 def setup_folder(client):
@@ -253,6 +298,252 @@ def test_clearing_optional_fields_keeps_the_garment(client):
     assert folder_garment_names(client, folder["id"]) == ["Blusa"]
 
 
+def test_create_without_size_mode_defaults_to_numeric(client):
+    _, folder = setup_folder(client)
+
+    garment = create_garment(client, "Blusa", folder["id"], talles=[90])
+
+    assert garment["size_mode"] == "numeric"
+    assert open_garment(client, garment["id"])["garment"]["size_mode"] == "numeric"
+
+
+def test_create_a_unique_garment_without_sizes_returns_the_mode(client):
+    _, folder = setup_folder(client)
+
+    garment = create_garment(client, "Blusa", folder["id"], size_mode="unique")
+
+    assert garment["size_mode"] == "unique"
+    assert garment["talles"] == []
+    opened = open_garment(client, garment["id"])["garment"]
+    assert opened["size_mode"] == "unique"
+    assert opened["talles"] == []
+
+
+def test_create_a_unique_garment_with_numeric_sizes_is_rejected(client):
+    _, folder = setup_folder(client)
+
+    response = client.post(
+        "/api/garments",
+        json={
+            "name": "Blusa",
+            "folder_id": folder["id"],
+            "size_mode": "unique",
+            "talles": [90],
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "SIZES_ON_UNIQUE"
+    assert folder_garment_names(client, folder["id"]) == []
+
+
+def test_create_with_an_invalid_size_mode_is_rejected(client):
+    _, folder = setup_folder(client)
+
+    response = client.post(
+        "/api/garments",
+        json={"name": "Blusa", "folder_id": folder["id"], "size_mode": "otro"},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "SIZE_MODE_INVALID"
+    assert folder_garment_names(client, folder["id"]) == []
+
+
+def test_a_set_rejects_the_size_mode_in_create_and_edit(client):
+    _, folder = setup_folder(client)
+    piece = create_garment(client, "Blusa", folder["id"], talles=[90])
+
+    created = client.post(
+        "/api/sets",
+        json={
+            "name": "Look",
+            "folder_id": folder["id"],
+            "piece_ids": [piece["id"]],
+            "size_mode": "unique",
+        },
+    )
+
+    assert created.status_code == 400
+    assert created.get_json()["error"]["code"] == "SET_SIZE_MODE"
+
+    conjunto = create_set(client, "Look", folder["id"], [piece["id"]])
+    patched = client.patch(
+        f"/api/garments/{conjunto['id']}", json={"size_mode": "unique"}
+    )
+
+    assert patched.status_code == 400
+    assert patched.get_json()["error"]["code"] == "SET_SIZE_MODE"
+    assert open_garment(client, conjunto["id"])["garment"]["size_mode"] == "numeric"
+
+
+def test_changing_to_unique_asks_once_with_the_exact_stock_and_deletes_it(client):
+    _, folder = setup_folder(client)
+    garment = create_garment(
+        client, "Blusa", folder["id"], talles=[90, 95]
+    )
+    save_stock(client, garment["id"], talle=90, cantidad=5)
+    save_stock(client, garment["id"], talle=95, cantidad=3)
+    rojo = client.post(
+        f"/api/garments/{garment['id']}/variants", json={"name": "Rojo"}
+    ).get_json()["variant"]
+    save_stock(
+        client,
+        garment["id"],
+        variant_id=rojo["id"],
+        talle=90,
+        cantidad=2,
+    )
+
+    refused = client.patch(
+        f"/api/garments/{garment['id']}", json={"size_mode": "unique"}
+    )
+
+    assert refused.status_code == 409
+    body = refused.get_json()
+    assert body["error"]["code"] == "CONFIRMATION_REQUIRED"
+    assert body["counts"] == {"stock": 10}
+    unchanged = open_garment(client, garment["id"])
+    assert unchanged["garment"]["size_mode"] == "numeric"
+    assert unchanged["garment"]["talles"] == [90, 95]
+    assert unchanged["stock"]["total"] == 10
+    assert unchanged["stock"]["rows"] == [
+        {"variant_id": rojo["id"], "talle": 90, "cantidad": 2},
+        {"variant_id": None, "talle": 90, "cantidad": 5},
+        {"variant_id": None, "talle": 95, "cantidad": 3},
+    ]
+
+    confirmed = client.patch(
+        f"/api/garments/{garment['id']}?confirm=true",
+        json={"size_mode": "unique"},
+    )
+
+    assert confirmed.status_code == 200, confirmed.get_json()
+    opened = open_garment(client, garment["id"])
+    assert opened["garment"]["size_mode"] == "unique"
+    assert opened["garment"]["talles"] == []
+    assert opened["stock"]["rows"] == []
+    assert opened["stock"]["total"] == 0
+    assert opened["stock"]["state"] == "sin_stock"
+
+
+def test_changing_from_unique_to_numeric_asks_and_deletes_the_unique_column(client):
+    _, folder = setup_folder(client)
+    garment = create_garment(client, "Blusa", folder["id"], size_mode="unique")
+    save_stock(client, garment["id"], talle=0, cantidad=4)
+
+    refused = client.patch(
+        f"/api/garments/{garment['id']}", json={"size_mode": "numeric"}
+    )
+
+    assert refused.status_code == 409
+    assert refused.get_json()["counts"] == {"stock": 4}
+    unchanged = open_garment(client, garment["id"])
+    assert unchanged["garment"]["size_mode"] == "unique"
+    assert unchanged["stock"]["total"] == 4
+
+    confirmed = client.patch(
+        f"/api/garments/{garment['id']}?confirm=true",
+        json={"size_mode": "numeric"},
+    )
+
+    assert confirmed.status_code == 200, confirmed.get_json()
+    opened = open_garment(client, garment["id"])
+    assert opened["garment"]["size_mode"] == "numeric"
+    assert opened["garment"]["talles"] == []
+    assert opened["stock"]["rows"] == []
+    assert opened["stock"]["total"] == 0
+
+
+def test_changing_mode_with_zero_stock_still_asks_for_confirmation(client):
+    _, folder = setup_folder(client)
+    garment = create_garment(client, "Blusa", folder["id"])
+
+    refused = client.patch(
+        f"/api/garments/{garment['id']}", json={"size_mode": "unique"}
+    )
+
+    assert refused.status_code == 409
+    assert refused.get_json()["counts"] == {"stock": 0}
+    assert open_garment(client, garment["id"])["garment"]["size_mode"] == "numeric"
+
+    confirmed = client.patch(
+        f"/api/garments/{garment['id']}?confirm=true",
+        json={"size_mode": "unique"},
+    )
+
+    assert confirmed.status_code == 200, confirmed.get_json()
+    assert open_garment(client, garment["id"])["garment"]["size_mode"] == "unique"
+
+
+def test_a_mode_change_ignores_the_sizes_sent_in_the_same_patch(client):
+    _, folder = setup_folder(client)
+    garment = create_garment(client, "Blusa", folder["id"], talles=[90])
+    save_stock(client, garment["id"], talle=90, cantidad=3)
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}?confirm=true",
+        json={"size_mode": "unique", "talles": [95, 100]},
+    )
+
+    assert response.status_code == 200, response.get_json()
+    opened = open_garment(client, garment["id"])
+    assert opened["garment"]["size_mode"] == "unique"
+    assert opened["garment"]["talles"] == []
+    assert opened["stock"]["rows"] == []
+
+
+def test_sizes_and_quantities_do_not_come_back_after_returning_to_numeric(client):
+    _, folder = setup_folder(client)
+    garment = create_garment(client, "Blusa", folder["id"], talles=[90, 95])
+    save_stock(client, garment["id"], talle=90, cantidad=3)
+
+    assert (
+        client.patch(
+            f"/api/garments/{garment['id']}?confirm=true",
+            json={"size_mode": "unique"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/api/garments/{garment['id']}?confirm=true",
+            json={"size_mode": "numeric"},
+        ).status_code
+        == 200
+    )
+
+    opened = open_garment(client, garment["id"])
+    assert opened["garment"]["size_mode"] == "numeric"
+    assert opened["garment"]["talles"] == []
+    assert opened["stock"]["rows"] == []
+
+    readded = client.patch(
+        f"/api/garments/{garment['id']}", json={"talles": [90]}
+    )
+    assert readded.status_code == 200, readded.get_json()
+    reopened = open_garment(client, garment["id"])
+    assert reopened["garment"]["talles"] == [90]
+    assert reopened["stock"]["rows"] == []
+    assert reopened["stock"]["total"] == 0
+
+
+def test_a_unique_garment_rejects_numeric_sizes_in_a_patch(client):
+    _, folder = setup_folder(client)
+    garment = create_garment(client, "Blusa", folder["id"], size_mode="unique")
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"talles": [90]}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "SIZES_ON_UNIQUE"
+    opened = open_garment(client, garment["id"])
+    assert opened["garment"]["size_mode"] == "unique"
+    assert opened["garment"]["talles"] == []
+
+
+
 def test_move_garment_to_another_folder_keeps_the_ficha(client):
     brand, origin = setup_folder(client)
     destination = create_folder(client, "Bebés", brand_id=brand["id"])
@@ -437,8 +728,8 @@ def test_move_garment_with_stock_to_a_third_party_brand_is_rejected(client):
     assert body["stock"]["total"] == 2
 
 
-def test_move_garment_with_zero_stock_to_third_party_is_allowed_and_keeps_rows(
-    client,
+def test_move_garment_with_zero_stock_to_third_party_is_allowed_but_return_is_rejected(
+    client, app
 ):
     _, origin = setup_folder(client)
     third = create_brand(client, "Terceros", "terceros")
@@ -464,10 +755,13 @@ def test_move_garment_with_zero_stock_to_third_party_is_allowed_and_keeps_rows(
         f"/api/garments/{garment['id']}", json={"folder_id": origin["id"]}
     )
 
-    assert back.status_code == 200, back.get_json()
-    stock = open_garment(client, garment["id"])["stock"]
-    assert stock["rows"] == [{"variant_id": None, "talle": 90, "cantidad": 0}]
-    assert stock["total"] == 0
+    assert back.status_code == 400
+    assert back.get_json()["error"]["code"] == "THIRD_PARTY_STOCK"
+    body = open_garment(client, garment["id"])
+    assert body["garment"]["folder_id"] == destination["id"]
+    with app.app_context():
+        rows = Stock.query.filter_by(prenda_id=garment["id"]).all()
+        assert [(row.talle, row.cantidad) for row in rows] == [(90, 0)]
 
 
 def test_set_can_move_to_a_third_party_brand_even_with_piece_stock(client):
@@ -501,3 +795,196 @@ def test_open_garment_returns_its_ficha_without_author_or_history(client):
     assert body["path"] == ["Taller", "Vestidos"]
     assert "author" not in body["garment"]
     assert "history" not in body["garment"]
+
+
+def test_move_own_garment_with_zero_stock_but_variants_to_third_party_is_rejected(
+    client,
+):
+    _, origin = setup_folder(client)
+    third = create_brand(client, "Terceros", "terceros")
+    destination = create_folder(client, "Ajena", brand_id=third["id"])
+    garment = create_garment(client, "Blusa", origin["id"], talles=[90])
+    assert client.post(
+        f"/api/garments/{garment['id']}/variants", json={"name": "Rojo"}
+    ).status_code == 201
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 400
+    error = response.get_json()["error"]
+    assert error["code"] == "STOCK_TO_THIRD_PARTY"
+    assert "variantes" in error["message"]
+    body = open_garment(client, garment["id"])
+    assert body["garment"]["folder_id"] == origin["id"]
+    assert [variant["name"] for variant in body["garment"]["variants"]] == ["Rojo"]
+
+
+def test_move_third_party_garment_with_stored_variants_to_own_brand_is_rejected(
+    client, app
+):
+    own = create_brand(client, "Taller")
+    destination = create_folder(client, "Vestidos", brand_id=own["id"])
+    third = create_brand(client, "Terceros", "terceros")
+    origin = create_folder(client, "Ajenos", brand_id=third["id"])
+    garment = create_garment(client, "Blusa", origin["id"])
+    red = seed_variant(app, garment["id"], "Rojo")
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 400
+    error = response.get_json()["error"]
+    assert error["code"] == "THIRD_PARTY_VARIANTS"
+    assert "no se pueden quitar" in error["message"]
+    assert open_garment(client, garment["id"])["garment"]["folder_id"] == origin["id"]
+    with app.app_context():
+        assert Variant.query.filter_by(id=red["id"]).count() == 1
+
+
+def test_move_third_party_garment_with_stored_stock_to_own_brand_is_rejected(
+    client, app
+):
+    own = create_brand(client, "Taller")
+    destination = create_folder(client, "Vestidos", brand_id=own["id"])
+    third = create_brand(client, "Terceros", "terceros")
+    origin = create_folder(client, "Ajenos", brand_id=third["id"])
+    garment = create_garment(client, "Blusa", origin["id"], talles=[90])
+    with app.app_context():
+        db.session.add(
+            Stock(
+                prenda_id=garment["id"],
+                variante_id=None,
+                variante_key=0,
+                talle=90,
+                cantidad=4,
+            )
+        )
+        db.session.commit()
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 400
+    error = response.get_json()["error"]
+    assert error["code"] == "THIRD_PARTY_STOCK"
+    assert "stock" in error["message"]
+    body = open_garment(client, garment["id"])
+    assert body["garment"]["folder_id"] == origin["id"]
+    # La ficha sigue ignorando el stock sembrado (RF-1 y RF-20 de la 002).
+    assert body["stock"]["rows"] == []
+    with app.app_context():
+        assert Stock.query.filter_by(prenda_id=garment["id"]).count() == 1
+
+
+def test_move_third_party_garment_with_stock_rows_and_variants_reports_variants_first(
+    client, app
+):
+    own = create_brand(client, "Taller")
+    destination = create_folder(client, "Vestidos", brand_id=own["id"])
+    third = create_brand(client, "Terceros", "terceros")
+    origin = create_folder(client, "Ajenos", brand_id=third["id"])
+    garment = create_garment(client, "Blusa", origin["id"], talles=[90])
+    seed_variant(app, garment["id"], "Rojo")
+    with app.app_context():
+        db.session.add(
+            Stock(
+                prenda_id=garment["id"],
+                variante_id=None,
+                variante_key=0,
+                talle=90,
+                cantidad=0,
+            )
+        )
+        db.session.commit()
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 400
+    error = response.get_json()["error"]
+    assert error["code"] == "THIRD_PARTY_VARIANTS"
+    assert open_garment(client, garment["id"])["garment"]["folder_id"] == origin["id"]
+
+
+def test_move_third_party_garment_without_variants_or_stock_rows_to_own_brand_is_allowed(
+    client,
+):
+    own = create_brand(client, "Taller")
+    destination = create_folder(client, "Vestidos", brand_id=own["id"])
+    third = create_brand(client, "Terceros", "terceros")
+    origin = create_folder(client, "Ajenos", brand_id=third["id"])
+    garment = create_garment(client, "Blusa", origin["id"])
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 200, response.get_json()
+    body = open_garment(client, garment["id"])
+    assert body["garment"]["folder_id"] == destination["id"]
+    assert body["stock"]["editable"] is True
+
+
+def test_move_inside_own_brands_keeps_stock_sizes_variants_photos_and_sets(
+    client, app
+):
+    _, origin = setup_folder(client)
+    other = create_brand(client, "Otra propia")
+    destination = create_folder(client, "Bebés", brand_id=other["id"])
+    garment = create_garment(client, "Blusa", origin["id"], talles=[90, 95])
+    save_stock(client, garment["id"], talle=90, cantidad=4)
+    variant = client.post(
+        f"/api/garments/{garment['id']}/variants", json={"name": "Rojo"}
+    ).get_json()["variant"]
+    seed_garment_photos(app, garment["id"], ["prenda.jpg"])
+    conjunto = create_set(client, "Look", origin["id"], [garment["id"]])
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 200, response.get_json()
+    body = open_garment(client, garment["id"])
+    assert body["garment"]["folder_id"] == destination["id"]
+    assert body["garment"]["talles"] == [90, 95]
+    assert [item["name"] for item in body["garment"]["variants"]] == ["Rojo"]
+    assert body["garment"]["variants"][0]["id"] == variant["id"]
+    assert [photo["filename"] for photo in body["garment"]["photos"]] == [
+        "prenda.jpg"
+    ]
+    assert body["stock"]["total"] == 4
+    sets = client.get(f"/api/garments/{garment['id']}/sets").get_json()["sets"]
+    assert [item["id"] for item in sets] == [conjunto["id"]]
+
+
+def test_third_party_garment_deletion_counts_photos_but_not_variants(client, app):
+    third = create_brand(client, "Terceros", "terceros")
+    folder = create_folder(client, "Ajenos", brand_id=third["id"])
+    garment = create_garment(client, "Blusa", folder["id"])
+    seed_variant(app, garment["id"], "Rojo", filename="rojo.jpg")
+    seed_variant(app, garment["id"], "Azul")
+    seed_garment_photos(app, garment["id"], ["una.jpg", "dos.jpg"])
+
+    preview = client.get(f"/api/garments/{garment['id']}/deletion-preview")
+    refused = client.delete(f"/api/garments/{garment['id']}")
+
+    expected = {"variants": 0, "photos": 3, "stock": 0}
+    assert preview.status_code == 200
+    assert preview.get_json()["counts"] == expected
+    assert refused.status_code == 409
+    assert refused.get_json()["counts"] == expected
+    assert stored_rows(app, Variant) == 2
+    assert stored_rows(app, Photo) == 3
+
+    deleted = client.delete(f"/api/garments/{garment['id']}?confirm=true")
+
+    assert deleted.status_code == 200
+    assert stored_rows(app, Variant) == 0
+    assert stored_rows(app, Photo) == 0
+    uploads = set(Path(app.config["UPLOAD_FOLDER"]).iterdir())
+    assert uploads == set()

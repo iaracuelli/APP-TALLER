@@ -1,7 +1,7 @@
 # Tareas 001 · Fichas de prendas y carpetas
 
-> 13 tareas (T0 a T12): once de implementación, una ronda de correcciones de la validación y dos correcciones de campo pedidas por el usuario. Se hacen en orden: cada una deja `pytest` en verde y la app usable.
-> **Ninguna tarea se da por hecha con `pytest` en rojo.** La última (T9, rendimiento) es la recortable si hay que reducir alcance: las nueve anteriores funcionan sin ella.
+> 19 tareas implementadas (T0 a T18), incluidas las cinco de los cambios de campo del 09/12/2026 (T14 a T18), aprobados el 10/12/2026. Se hicieron en orden: cada una dejó `pytest` en verde y la app usable.
+> **Ninguna tarea se da por hecha con `pytest` en rojo.** La última de las originales (T9, rendimiento) es la recortable si hay que reducir alcance: las nueve anteriores funcionan sin ella. De las nuevas, T18 es la de integración; T15 y T16 se detallan en `specs/003-busqueda-y-filtros/tasks.md` para no duplicar el mismo componente.
 
 ---
 
@@ -280,6 +280,139 @@ En todos los casos, ningún botón abre la opción del otro y los avisos de erro
 
 ---
 
+## T13 · Terceros sin variantes
+
+**Objetivo:** que una prenda de marca de terceros sea solo ficha técnica: la API rechaza variantes, la ficha no muestra la sección, las variantes guardadas de antes se conservan pero se ignoran en ficha, conteos, filtros y stock, y el movimiento entre tipos de marca respeta las reglas nuevas. Sin migración ni borrado de datos.
+
+**RF:** RF-26 y RF-34 de la 001; re-verifica RF-4, RF-14 y RF-35 (conteos de variantes y fotos). RF-31 y RF-1/RF-20 de la 002. RF-6 y RF-11 de la 003. RNF-1 y RNF-4 de la 001.
+
+**Archivos:** `backend/app.py` (detalle y edición de prenda, rutas de variantes, conteos de prenda/marca/carpeta, movimiento), `backend/services/stock.py` (`move_to_third_party_error` con variantes y `move_from_third_party_error`), `backend/services/errors.py` (`VARIANT_ON_THIRD_PARTY`, `THIRD_PARTY_VARIANTS`), `backend/services/search.py` (variantes solo de marcas propias), `frontend/js/views/garment.js` (ocultar la sección y las hojas), `backend/tests/test_variants_api.py`, `test_garments_api.py`, `test_brands_api.py`, `test_folders_api.py`, `test_stock.py`, `test_stock_api.py`, `test_search.py`, `test_search_api.py`.
+
+**Tests primero:**
+- En `test_variants_api.py`: crear, renombrar, borrar y pedir el preview de una variante de una prenda de terceros responde `VARIANT_ON_THIRD_PARTY` y no cambia nada; en una prenda propia sigue funcionando igual. Sembrar a mano 2 variantes con foto en una prenda de terceros y comprobar que `GET /api/garments/<id>` devuelve `variants: []` y que las filas siguen en la base.
+- En `test_garments_api.py`, `test_brands_api.py` y `test_folders_api.py`: con 2 variantes ignoradas y 3 fotos (una de una variante ignorada), el preview de borrar la prenda, la marca y la carpeta informa `variants: 0` y `photos: 3`; al confirmar, las filas de variante y sus fotos se borran y los archivos también. Sin confirmar no se borra nada.
+- En `test_stock.py`: propia con 2 unidades → `STOCK_TO_THIRD_PARTY`; propia con stock 0 y una variante → también error; propia con 0 y sin variantes → `None`; terceros con una variante guardada y destino propia → `THIRD_PARTY_VARIANTS`; terceros sin variantes → `None`; propia→propia → `None`.
+- En `test_stock_api.py`: filas de stock sembradas en una prenda de terceros no aparecen en la ficha (sigue «Ficha técnica», `rows: []`, `editable: false`), ni en la carpeta, ni en archivadas, ni en la búsqueda, ni en los conteos de pérdida de la prenda, la marca o la carpeta.
+- En `test_garments_api.py`: mover una prenda propia con 2 unidades a una carpeta de terceros responde `STOCK_TO_THIRD_PARTY`; con stock 0 y una variante, lo mismo; con 0 y sin variantes se mueve; mover de terceros a propia con una variante guardada responde `THIRD_PARTY_VARIANTS` aunque el stock sea 0; con 0 variantes se mueve; mover dentro de propias conserva stock, talles, variantes, fotos y conjuntos.
+- En `test_search.py` y `test_search_api.py`: una prenda de terceros con variantes sembradas no coincide con `?variant=rojo`, `filters.variants` no las ofrece, y una prenda propia con la misma variante sí coincide.
+- `pytest` completo en verde antes de tocar el frontend.
+
+**Prueba manual (390 px):**
+1. Crear una prenda en una marca de terceros: la ficha no muestra «Variantes» ni «+ Variante».
+2. Abrir una prenda de terceros que ya tiene una variante sembrada: no se ve, no hay aviso que la mencione y la ficha muestra «Ficha técnica» sin tabla de stock.
+3. Intentar mover una prenda propia con variantes a una marca de terceros y leer el mensaje de que primero hay que quitarlas; con una prenda de terceros con variantes, el intento de moverla a una propia se rechaza siempre.
+4. El texto de los errores está en español y los botones siguen midiendo al menos 44 px.
+
+**Hecho cuando:**
+- [x] `pytest` en verde con los tests nuevos y el resto de la suite.
+- [x] La API rechaza crear, editar, borrar y previsualizar variantes de una prenda de terceros, y la ficha no expone `variants`.
+- [x] Las variantes guardadas de una prenda de terceros no aparecen en ficha, conteos de variantes, avisos (salvo el de movimiento), filtros de variante ni stock; sus fotos sí se cuentan al borrar, según RF-35.
+- [x] Mover de propia a terceros exige stock 0 **y** ninguna variante; de terceros a propia se rechaza siempre con variantes guardadas; los demás movimientos se comportan como antes.
+- [x] A 390 px la ficha de terceros no ofrece la sección de variantes y todos los textos están en español.
+
+> Verificación local (10/12/2026): `pytest` 502 tests en verde y `node --check` sobre `garment.js` sin errores. En Chrome DevTools con `emulate({viewport: "390x844x3,mobile,touch"})`: la ficha de una prenda de terceros muestra «Ficha técnica», sin «Variantes» ni «Variante», sin tabla de stock y sin scroll horizontal (`scrollWidth = 390`) aunque tenga dos variantes sembradas a mano; los botones visibles miden 44 px o más. La misma ficha de una marca propia sigue mostrando la sección con su variante. Los `PATCH` de movimiento devuelven los mensajes en español de `STOCK_TO_THIRD_PARTY` y `THIRD_PARTY_VARIANTS`. Falta solo la prueba en el Android real si se quiere repetir a mano.
+
+---
+
+## T14 · Talles sin comas, «Talle único» y modo persistente ✅
+
+**Objetivo:** cargar talles de a uno con etiquetas quitables y atajos, marcar una prenda como de talle único de forma excluyente, recordar el modo al reabrir y actualizar, y mostrar una sola columna «Único» en el stock. El cambio de modo pide una sola confirmación, informa las unidades que se pierden y borra talles y stock del modo anterior.
+
+**Prerrequisito de modelo (aprobado por el usuario el 10/12/2026):** agregar `prenda.size_mode` (`numeric`/`unique`, por defecto `numeric`) y una migración idempotente al arrancar (`PRAGMA table_info(prenda)` + `ALTER TABLE prenda ADD COLUMN size_mode VARCHAR(10) NOT NULL DEFAULT 'numeric'`), porque `create_all` no agrega columnas a una tabla existente. Las bases viejas quedan en `numeric` sin perder nada. La columna «Único» del stock se guarda en `stock` con `talle = 0` (`stock.UNIQUE_TALLE`), sin columna nueva: los talles numéricos son positivos y 0 no puede chocar.
+
+**RF:** RF-58, RF-64, RF-65 y RF-66 de la 001; re-verifica RF-15, RF-32 y RF-33. RF-2, RF-6, RF-33, RF-34 y RF-35 de la 002. RF-12 de la 003. RNF-1, RNF-3 y RNF-4 de la 001; RNF-1, RNF-2 y RNF-3 de la 002; RNF-1 y RNF-2 de la 003.
+
+**Archivos:** `backend/models.py` (`size_mode` y `Stock.talle = 0` documentado), `backend/app.py` (migración al arrancar, crear/editar prenda con `size_mode`, confirmación de cambio de modo, celda de stock, JSON de la ficha y snapshot de búsqueda), `backend/services/sizes.py` (un solo valor y validación de modo), `backend/services/stock.py` (`UNIQUE_TALLE`, `loss_for_mode`, cambio de modo), `backend/services/errors.py` (`SIZES_ON_UNIQUE`, `SET_SIZE_MODE`, `SIZE_MODE_INVALID` si hace falta), `backend/services/search.py` (filtro `unico`), `frontend/index.html` (hoja de talles), `frontend/js/views/garment.js` (campo + Agregar, etiquetas, atajos, selector de modo, tabla «Único»), `frontend/js/api.js` (`sizeMode` y `confirm`), `frontend/js/filters.js` (opción «Único»), `frontend/css/styles.css`, `backend/tests/test_sizes.py`, `test_stock.py`, `test_stock_model.py`, `test_garments_api.py`, `test_stock_api.py`, `test_search.py`, `test_search_api.py`, `test_performance.py` (si cambia la forma del snapshot).
+
+**Tests primero (obligatorio):** correr **toda** la suite existente antes de tocar el stock y no avanzar con `pytest` en rojo.
+- `test_sizes.py`: un valor `"90"` → 90; `" 90 "` → 90; `"0"`, `"-1"`, `"2,5"`, `"2.5"`, `"dos"`, `""` y `"   "` → `INVALID_SIZE`; agregar dos veces 90 no duplica; la lista se sigue guardando ordenada.
+- `test_stock.py`: `UNIQUE_TALLE == 0`; `loss_for_mode(rows)` suma todas las filas, incluidas «Sin variante»; el helper de cambio de modo devuelve la suma y, al confirmar, el conjunto de borrado correcto.
+- `test_stock_model.py` y un test de migración: una base con el esquema anterior (sin `size_mode`) arranca, gana la columna, las prendas existentes quedan en `numeric` y conservan talles, stock, fotos y conjuntos; reiniciar dos veces no falla; la unicidad `(prenda, variante_key, talle)` acepta `talle = 0` y lo distingue de un talle numérico.
+- `test_garments_api.py`: crear sin `size_mode` da `numeric`; crear con `unique` y sin talles funciona y devuelve el modo; crear con `unique` y talles → `SIZES_ON_UNIQUE`; un conjunto sigue rechazando talles y modo (`SET_TALLES`/`SET_SIZE_MODE`). Cambiar de numérico a único con 5 en el 90, 3 en el 95 y 2 en «Sin variante» → 409 con `counts.stock = 10` y nada cambia; con `?confirm=true` se borran talles, etiquetas y todas las filas, el modo queda `unique` y la ficha reabierta muestra «Único» vacío. Cambiar de único a numérico con 4 → 409 con 4; confirmado, se borra el stock de «Único», el modo queda `numeric` y no reaparecen talles ni cantidades. Con 0 unidades, el cambio igual pide confirmación e informa 0. Cancelar no cambia nada.
+- `test_stock_api.py`: en `unique`, `PUT` con `talle: 0` se guarda y se lee; con 90 → `STOCK_UNKNOWN_SIZE`; en `numeric`, `talle: 0` → `STOCK_UNKNOWN_SIZE`; el total y el estado usan los mismos cortes 0 / 1–6 / 7+; la fila «Sin variante» sigue igual.
+- `test_search.py` y `test_search_api.py`: `?size=unico` coincide con prendas de talle único propias y de terceros y no con numéricas; `?size=90` no coincide con una única; `unico` + 90 trae ambas; `filters.sizes` ofrece `{value: "unico", label: "Único"}` solo si hay alguna prenda no archivada de talle único; los conjuntos no coinciden con ningún talle ni con «Único»; una prenda única archivada no aporta la opción.
+- `pytest` completo en verde y `node --check` sobre `garment.js`, `filters.js` y `api.js` antes de abrir el navegador.
+
+**Prueba manual (390 px):**
+1. En la hoja de talles, escribir 90 y tocar «Agregar»: aparece una etiqueta; repetir 90 no la duplica; el atajo 95 agrega 95 si falta; el campo abre teclado numérico y rechaza 0, negativo, decimal y texto con un mensaje de entero positivo.
+2. Quitar una etiqueta sin stock no pide confirmación; con stock pide confirmación e informa las unidades.
+3. Activar «Talle único»: un solo diálogo informa las unidades (0 incluidas); al confirmar desaparecen los talles y la tabla muestra una sola columna «Único» vacía; al cancelar no cambia nada. Volver a numérico borra «Único» y deja la ficha sin talles.
+4. Reabrir la ficha y recargar la app conservan el modo; una prenda numérica sigue numérica y una única sigue única.
+5. El filtro de Inicio ofrece «Único» y trae las prendas de talle único; «Único» y 90 juntos traen ambas.
+
+**Hecho cuando:**
+- [x] `pytest` completo en verde **antes** de tocar el stock y al terminar; ningún paso avanzó con tests en rojo.
+- [x] Los talles se cargan de a uno con «Agregar», etiquetas quitables, atajos 85–115 y teclado numérico; 0, negativos, decimales y texto se rechazan con el mensaje de entero positivo.
+- [x] «Talle único» es excluyente, no acepta talles numéricos y un conjunto no lo ofrece.
+- [x] El modo se guarda en `prenda.size_mode` y sobrevive a reabrir la ficha, reiniciar la app y actualizarla; una base existente gana la columna sin perder datos (RNF-3).
+- [x] El cambio de modo pide una sola confirmación con la suma exacta (incluida «Sin variante» y 0), borra talles y etiquetas y todas las filas/cantidades del modo anterior, deja la tabla con el modo nuevo vacío y no recupera nada al volver; cancelar no cambia nada.
+- [x] La tabla de stock muestra una sola columna «Único» (`talle = 0`) en una prenda única y las columnas numéricas en una numérica; el total, el estado y el umbral no cambian.
+- [x] El filtro de talle ofrece «Único», se suma por OR con los números y no coincide con prendas numéricas ni con conjuntos.
+- [x] A 390 px no hay scroll horizontal, los controles miden al menos 44 px y todos los textos están en español.
+
+> Verificación local (10/12/2026): línea base de 502 tests en verde antes de tocar el stock (una repetición de la suite; dos corridas previas mostraron fallos intermitentes de T13 que no se reprodujeron aislados ni volvieron a aparecer). Al cerrar, `pytest` 539 tests en verde y `node --check` sin errores en `garment.js`, `folders.js`, `filters.js`, `api.js` y `ui.js`. Migración: una base con el esquema anterior gana `size_mode` sin perder talles, stock, fotos, variantes ni conjuntos; arrancar dos veces no falla. Manual en Chrome DevTools a 390 px: campo numérico, «Agregar» sin duplicar 90, atajos, error de entero positivo para 0, «Talle único» excluyente, un solo diálogo con 5 y con 4 unidades (y 0 desde la API), cancelar sin cambios, columna «Único» con total/estado, vuelta a numérico sin talles ni cantidades, y filtro «Único» solo y junto con 90. Sin scroll horizontal (`scrollWidth = 390`) y celdas y botones de 44 px.
+
+---
+
+## T17 · `docs/design.md` y verificación final de las tres specs
+
+**Objetivo:** dejar la guía visual igual a lo construido y comprobar que los cambios de T13–T16 no rompieron la experiencia móvil, los estados vacíos, la accesibilidad ni la identidad visual.
+
+**RF:** RNF-1, RNF-2, RNF-3 y RNF-4 de la 001; RNF-1, RNF-2 y RNF-3 de la 002; RNF-1, RNF-2, RNF-4 y RNF-5 de la 003 (RNF-3 de la 003 se mide en T16). Documenta RF-26/34/58/64/65/66 de la 001, RF-2/6/31/33/34/35 de la 002 y RF-6/11/12/18/19/29/30/31/32/33 de la 003.
+
+**Archivos:** `docs/design.md`, `frontend/css/styles.css` y las vistas solo si la revisión detecta una desviación, `MEMORY.md`. Sin cambios de backend salvo un error encontrado y probado.
+
+**Tests primero:** no aplica pytest nuevo (es documentación y validación). Antes de mirar la interfaz, escribir el guion de revisión con estos casos:
+1. Ficha de terceros sin variantes, con «Ficha técnica» y sin tabla de stock.
+2. Talles numéricos con etiquetas, atajos y error de entero positivo; prenda de talle único y su columna «Único».
+3. Diálogo único de cambio de modo con 0 y con unidades; cancelar y confirmar.
+4. Inicio sin búsqueda: tarjetas de marcas, acceso a Archivadas y últimas 4 en miniatura con estado/«Ficha técnica»/«Conjunto»; sin lista completa.
+5. Inicio con texto o filtros: lista o miniaturas según la preferencia, contador, chips y «Limpiar todo».
+6. Carpeta en miniaturas y en lista, con la misma preferencia que Inicio.
+7. Estados vacíos: sin marcas; con marcas y sin prendas; todo archivado; «Ningún resultado».
+8. Filtro «Único» y filtro de variante sin las variantes de terceros.
+9. Recorrido de textos en español, foco visible de 2 px, botones de 44 px y ausencia de scroll horizontal.
+
+**Hecho cuando:**
+- [x] `docs/design.md` coincide con lo implementado; si hubo una desviación, se corrigió la guía o el código, no las dos a medias.
+- [x] Los nueve casos del guion se ven completos a 390 px (`emulate({viewport: "390x844x3,mobile,touch"})`), sin scroll horizontal.
+- [x] Todos los textos están en español y las etiquetas de estado siguen llevando texto además del color.
+- [x] Los botones, campos, celdas y opciones miden al menos 44 px; el foco visible sigue siendo de 2 px.
+- [x] No se tocaron colores, tipografías, radios ni márgenes de `docs/design.md`; cualquier cambio de medida quedó justificado y aprobado.
+- [x] Los estados vacíos de Inicio distinguen «Todavía no hay marcas», «Todavía no hay prendas» (incluidas todas archivadas) y «Ningún resultado».
+- [x] `pytest` completo en verde y `MEMORY.md` actualizado con el estado y las decisiones de T13–T17.
+
+> **Verificación de T17 (10/12/2026):** `pytest` **548** en verde, sin tocar backend, tests ni CSS. `docs/design.md` se ajustó a lo implementado: los chips y «Limpiar todo» se ven solo con texto o filtros e incluyen «Texto: …»; la carpeta tiene «+ Carpeta», «+ Prenda» y «+ Conjunto»; los talles son etiquetas quitables en la hoja de edición y se muestran separados por coma en la ficha; el botón Lista/Miniaturas tampoco aparece en Archivadas, subcarpetas ni selector de piezas; y la carga de talles se ubica en la hoja. No hubo desvíos de CSS: no se cambió ningún color, tipografía, radio ni medida. Guion a 390 px con Chrome DevTools: (1) terceros sin sección de variantes, con «Ficha técnica» y sin tabla de stock; (2) ficha numérica con etiquetas 90/95/100, atajos de 44 px, `inputmode="numeric"` y error «El talle debe ser un entero positivo.»; (3) cambio de modo con un único diálogo de 0 y de 5 unidades, cancelar sin cambios y confirmar con la tabla vacía; (4) Inicio sin búsqueda con 6 tarjetas de marca de 174×64, Archivadas de 358×64 y últimas 4 de 174 px en miniatura, sin lista completa; (5) «alba» → contador «3 prendas», chips «Texto: alba», lista con ruta y miniaturas sin ruta; (6) carpeta en miniaturas y lista con la misma preferencia, «Lista» 82×44 y «Miniaturas» 118×44; (7) los cuatro estados vacíos se distinguen en una base temporal; (8) «Único» aparece en el filtro de talle solo con una prenda única y las variantes ofrecidas no incluyen terceros; (9) `scrollWidth` 390 en todos los estados, filtros y hoja de edición, foco de 2 px de acento, sin controles menores a 44 px (salvo los inputs de archivo de 1 px, ocultos a propósito) y sin errores de consola salvo `favicon.ico` 404. RNF-3 local se unificó en T18 (ver «Cierre de validación T13–T18», al final); la medición en el Android real con Wi-Fi queda pendiente, sin marcar como medida.
+
+---
+
+## T18 · Integración y regresión de T13–T17 ✅
+
+**Objetivo:** cerrar las interacciones entre las tres specs y demostrar que una base existente se actualiza sin perder nada y que el rendimiento no se degradó.
+
+**RF:** RNF-3 de la 001 y de la 002; RNF-4 de la 003; re-verifica RF-26/34/35/58/64/65/66 de la 001, RF-1/2/6/20/31/33/34/35 de la 002 y RF-6/11/12/18/19/28/30/31/32/33 de la 003.
+
+**Archivos:** `backend/tests/test_performance.py`, `backend/tests/test_search_api.py`, `backend/tests/test_stock_model.py` o el test de migración, `backend/tests/test_frontend_*.py` si se agrega un contrato de la vista, `MEMORY.md`. Solo se toca código de producto si un test de integración encuentra un fallo.
+
+**Tests primero:**
+- Correr la suite completa y comprobar que sigue en verde con los tests nuevos de T13–T17.
+- Migración: partir de una base temporal con el esquema anterior, datos de los cuatro tipos (marca propia con variantes y stock, marca de terceros con variantes sembradas, prenda numérica, prenda única futura) y arrancar la app dos veces; todo sigue igual, el modo por defecto es `numeric` y las variantes de terceros siguen ignoradas.
+- Corpus de 500 prendas mezclando propias, terceros, numéricas, únicas, conjuntos y archivadas: la búsqueda sigue con 8 consultas fijas (`big_queries == small_queries`, `<= 12`), la lista de carpeta sigue en `<= 11` y no hay N+1; el presupuesto local de 2 s se mantiene.
+- Contrato: Inicio sin texto ni filtros sigue devolviendo `results`, `total`, `filters` y `latest`; `total == len(results)`; `latest` tiene como máximo 4 y solo no archivadas; las rutas de marca, carpeta y Archivadas conservan su forma.
+- Manual de punta a punta a 390 px: crear marca propia y de terceros, prenda numérica con stock, prenda única con stock, variante, conjunto, archivar/desarchivar, buscar y filtrar por «Único», cambiar de vista y volver a Inicio.
+
+**Hecho cuando:**
+- [x] `pytest` completo en verde, sin tests omitidos ni fallos intermitentes.
+- [x] Una base con el esquema anterior se actualiza sin perder marcas, carpetas, prendas, fotos, talles, stock, variantes ni conjuntos; el modo de talles queda en `numeric` y las variantes ignoradas siguen ignoradas.
+- [x] La búsqueda y la carpeta mantienen sus cotas de consultas y el presupuesto local; no aparecieron consultas por prenda.
+- [x] El recorrido manual de punta a punta a 390 px funciona y no hay scroll horizontal.
+- [x] No quedan referencias a tareas viejas ni duplicadas: T15/T16 están solo en la 003 y T13/T14 solo en la 001; la 002 remite a T14.
+- [x] `MEMORY.md` queda con el estado final, las decisiones de `size_mode`/`talle = 0`/`latest` y los errores a evitar.
+
+> **Verificación de T18 (10/12/2026):** línea base **548 tests** en verde; al cerrar, **553 tests** en verde en tres corridas completas consecutivas, sin omitidos ni fallos intermitentes (5 nuevos: 1 de migración con la base anterior completa y 4 de integración del corpus mixto). Migración: una base sin `size_mode` con propia con variantes/stock/fotos, tercera con dos variantes sembradas y su foto, prenda numérica, prenda sin talles (futura única), conjunto con pieza, archivada con stock, dos insumos y una nota con foto arranca dos veces; la columna se agrega una sola vez, todo se conserva, las prendas quedan en `numeric` y la prenda de terceros sigue con `variants: []`, `Ficha técnica`, `stock` ignorado en ficha/listas/filtros/conteos y movimiento a propia rechazado con `THIRD_PARTY_VARIANTS`. Corpus de **500 activos** (460 prendas + 52 conjuntos − 12 archivados) mezclando propias y terceros, numéricas y únicas, con y sin stock/variantes: búsqueda con **8 consultas fijas** (`big_queries == small_queries == 8`, `<= 12`) y carpeta con **8** (`<= 11`), sin N+1; contrato `results/total/filters/latest` con `total == len(results) == 500`, últimas 4 por alta y no archivadas, etiquetas y filtros coherentes, incluido «Único» (136 prendas) y variantes de terceros fuera. RNF-3 local quedó unificado en la medición de cierre de la segunda vuelta (ver «Cierre de validación T13–T18», al final de este archivo); el Android real sigue pendiente. Recorrido manual a 390 px: Inicio sin búsqueda, marcas, carpeta, ficha numérica, cambio a talle único con confirmación de **7 unidades** y tabla «Único» vacía, ficha de terceros sin variantes, alta y edición de prenda con talles 90/95/100, búsqueda «camisa» + «Único» (1 resultado), lista/miniaturas con preferencia compartida y recordada, Archivadas con archivar y desarchivar, insumos, notas y visor con anterior/siguiente y «Cerrar»; `scrollWidth = 390` en todas las pantallas, controles de 44 px (los checkboxes de insumos van dentro de un label de 64 px), textos en español y consola limpia (solo el 404 de `favicon.ico`).
+
+---
+
 ## Correcciones de la validación (primera vuelta) ✅
 
 **RF:** RF-2, RF-8, RF-11, RF-21, RF-27, RF-34, RF-35, RF-38, RF-49.
@@ -303,3 +436,24 @@ En todos los casos, ningún botón abre la opción del otro y los avisos de erro
 - `pytest` en verde antes de marcar los criterios; con rojo, la tarea no está hecha.
 - Actualizar `MEMORY.md`: estado, decisiones nuevas (con su porqué) y errores a evitar; máximo ~50 líneas.
 - Si aparece una regla permanente, proponerla para `AGENTS.md` en lugar de dejarla en la memoria.
+
+---
+
+## Cierre de la validación T13–T18 (segunda vuelta, corregida) ✅
+
+**Frontend/back:** cerrar los puntos de código de la validación sin agregar funciones nuevas.
+
+**Stock viejo en terceros (decisión del usuario, corregida):**
+- `stock.move_from_third_party_error(kind, stored_variants, target_type, has_stock_rows=False)` rechaza al pasar una prenda de terceros a una marca propia si hay **al menos una fila** de stock guardada, aunque su cantidad sea 0. Si hay variantes guardadas responde `THIRD_PARTY_VARIANTS`; si solo hay filas, `THIRD_PARTY_STOCK` (mensaje en español). No se borra nada.
+- `PATCH /api/garments/<id>` le pasa `_stock_has_rows_for_garment` (consulta `first`, no el total). Una prenda de terceros sin variantes ni filas se puede mover; propia→terceros sigue rechazando stock > 0 o variantes con `STOCK_TO_THIRD_PARTY`.
+- Tests: `test_stock.py` cubre la función pura (fila guardada aunque sea 0, prioridad de variantes, conjunto, terceros→terceros); `test_garments_api.py` siembra filas de `Stock` y comprueba el 400 `THIRD_PARTY_STOCK` sin borrar nada, la prioridad `THIRD_PARTY_VARIANTS` con filas y variantes, y que sin filas ni variantes se permite. La ida y vuelta con una fila en 0 ahora se rechaza al volver a propia, aunque el total sea 0.
+
+**Limpieza:** se quitó `ui.parseSizes` (sin usos) y se agregó `decoding="async"` a `ui.thumbnail`, que mantiene `loading="lazy"` y los tamaños fijos; era lo pedido por el plan de la 003 (RF-31/32/33).
+
+**RNF-3 local unificado (evidencia indicativa, no Android):**
+- Corpus único de **500 activos**: 450 prendas activas + 50 conjuntos activos; 10 prendas y 2 conjuntos archivados. Se sembró con `seed_mixed_corpus` de `test_performance.py` sobre una base y un `uploads/` temporales.
+- Fotos reales: `seed_mixed_corpus` ahora escribe **512 archivos JPEG** en `uploads/` (uno por fila `Photo`, incluidos conjuntos), no solo nombres; el test de presupuesto local comprueba que el archivo existe.
+- Método: servidor Flask local con esa base temporal, Chrome DevTools con `emulate({viewport: "390x844x3,mobile,touch"})`, marcas de DOM y Resource Timing, dos corridas. Inicio se mide hasta las 3 tarjetas de marca + 4 últimas tarjetas; resultados con `q=n` hasta `total 500`, contador y miniaturas visibles cargadas (incluye los 250 ms de debounce).
+- Resultado local: Inicio **113 ms** (DOM) y **132–142 ms** pintado; resultados: contador **439–625 ms** y miniaturas visibles **485–629 ms**, API `/api/search` **39–99 ms**; `scrollWidth = 390`. Todo por debajo de 3 s en local; la medición en el **Android real sigue pendiente y no se marca**. Estas cifras reemplazan las mediciones locales anteriores de T4, T16, T17 y T18.
+
+**Cierre:** `pytest` **556** en verde (553 de la línea base + 3 nuevos) y `node --check` en `ui.js`.

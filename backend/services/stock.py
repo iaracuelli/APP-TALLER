@@ -14,6 +14,10 @@ STATE_LABELS = {
     "ficha_tecnica": "Ficha técnica",
 }
 
+# La columna «Único» se guarda en la misma tabla que los talles, con 0.
+# Los talles numéricos son enteros positivos, así que 0 nunca puede chocar.
+UNIQUE_TALLE = 0
+
 
 def normalize_quantity(raw):
     """Devuelve la cantidad como entero o un `Error` si no es válida (RF-14 a 19).
@@ -109,8 +113,53 @@ def removed_sizes(old_sizes, new_sizes):
     return [size for size in old_sizes if size not in current]
 
 
-def move_to_third_party_error(kind, total_quantity):
-    """Rechaza mover a terceros una prenda con stock mayor que 0 (RF-31)."""
-    if kind == "prenda" and total_quantity > 0:
+def loss_for_mode(rows):
+    """Unidades del modo anterior al cambiarlo, «Sin variante» incluida (RF-34)."""
+    return total(rows)
+
+
+def mode_change_plan(rows):
+    """Qué se pierde y qué se borra al confirmar un cambio de modo (RF-35).
+
+    El cambio no reinterpreta cantidades: borra todas las filas de stock y todos
+    los talles de la prenda. `remove_unique` avisa si además desaparece la
+    columna «Único».
+    """
+    rows = list(rows)
+    return {
+        "loss": loss_for_mode(rows),
+        "delete_stock": True,
+        "delete_sizes": True,
+        "remove_unique": any(row["talle"] == UNIQUE_TALLE for row in rows),
+    }
+
+
+
+def move_to_third_party_error(kind, total_quantity, has_variants=False):
+    """Rechaza mover a terceros una prenda con stock o con variantes (RF-31).
+
+    El stock en 0 no alcanza si quedan variantes: en terceros se ocultarían y
+    la app no volvería a mostrarlas (spec 001, RF-26).
+    """
+    if kind == "prenda" and (total_quantity > 0 or has_variants):
         return errors.STOCK_TO_THIRD_PARTY
+    return None
+
+
+def move_from_third_party_error(
+    kind, stored_variants, target_type, has_stock_rows=False
+):
+    """Rechaza pasar a una marca propia una prenda de terceros con variantes o filas (RF-26).
+
+    La app no muestra ni edita esas variantes ni ese stock, así que no ofrece
+    forma de quitarlos: se rechaza siempre que exista al menos una fila guardada,
+    aunque su cantidad sea 0. Las variantes guardadas tienen prioridad en el
+    mensaje. No se borra nada.
+    """
+    if kind != "prenda" or target_type != "propia":
+        return None
+    if stored_variants > 0:
+        return errors.THIRD_PARTY_VARIANTS
+    if has_stock_rows:
+        return errors.THIRD_PARTY_STOCK
     return None

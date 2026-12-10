@@ -2,6 +2,8 @@
 
 > Estado: borrador. Tecnología y decisiones de implementación de la spec 002 (aprobada en `spec.md`).
 > Sigue la arquitectura de la spec 001: Flask + SQLite + frontend sin frameworks; la lógica de negocio va en `backend/services/` como funciones puras y las rutas solo orquestan.
+>
+> **Cambios de campo (09/12/2026):** aprobados con `spec.md` y `docs/design.md`. La 002 **no agrega tareas propias**: RF-33, RF-34 y RF-35 se implementan en **T14 de la spec 001**, porque el modo de talles vive en la prenda y la tabla de stock es el mismo componente. Este plan fija las decisiones que T14 debe respetar (`«Único»`, cambio de modo y migración).
 
 ## Arquitectura
 
@@ -34,7 +36,7 @@ frontend/
 
 ## Modelo de datos
 
-Una sola tabla nueva; **no se agrega ni cambia ninguna columna de las tablas de la 001**. Es la decisión más importante del plan: `create_all` crea la tabla que falta al arrancar y todo lo guardado sigue igual (RNF-3), sin migración.
+Una sola tabla nueva; la 002 original **no agregaba ni cambiaba columnas de las tablas de la 001**. El cambio de campo del 09/12/2026 sí agrega **una columna** (`prenda.size_mode`, en T14 de la 001) con una migración idempotente, porque el modo de talles debe persistir (ver «Cambios de campo aprobados»). El resto sigue igual: `create_all` crea `stock` al arrancar y todo lo guardado se conserva (RNF-3).
 
 | Tabla | Campos | Reglas |
 | --- | --- | --- |
@@ -93,6 +95,52 @@ Las celdas sin fila se leen como 0: el backend no materializa todas las combinac
 
 El stock se borra **siempre con la prenda**: `_delete_garments` (usado por prenda, marca y carpeta) suma un `DELETE FROM stock WHERE prenda_id IN (...)`, antes de las variantes y los talles. Al borrar una variante se borran sus filas (y el preview las cuenta, RF-27). No hay cascada de base: la bajada es explícita y ordenada, como en la 001.
 
+## Cambios de campo aprobados (09/12/2026): «Único» y modo de talles
+
+Estas decisiones no crean tareas nuevas en la 002: **T14 de la 001** las implementa y esta sección es el contrato que debe cumplir. El modo de talles es de la prenda; el stock solo cambia la forma de nombrar la columna.
+
+### Cómo se representa «Único» en `stock`, sin ambigüedad
+
+**Decisión: `stock.UNIQUE_TALLE = 0`.** La columna «Único» vive en la misma tabla `stock`, con `variante_key` como siempre (0 para «Sin variante», el id de la variante si la hay) y **`talle = 0`**. No se agrega ninguna columna ni tabla.
+
+Por qué no hay ambigüedad:
+
+- Los talles numéricos son enteros **positivos**: `sizes.normalize` rechaza 0 y negativos. Por lo tanto, 0 no puede ser un talle real y solo se interpreta como «Único» cuando `prenda.size_mode = 'unique'`.
+- El índice único `(prenda_id, variante_key, talle)` sigue cubriendo los dos casos; una prenda no puede tener a la vez una fila `talle = 0` y un talle numérico 0.
+- La fila «Sin variante» sigue siendo `variante_key = 0`, `variante_id = NULL`; «Único» es otra dimensión (el talle), así que una prenda única sin variantes tiene una sola fila `(0, 0)` y una con dos variantes tiene `(id_variante, 0)` por variante.
+- La API sigue hablando de `talle` en la celda: `{variant_id: 3 | null, talle: 0, cantidad: 4}`. La ficha agrega `size_mode`, y el cliente sabe que 0 se muestra como «Único».
+- `stock.total(rows)` y `stock.state(total)` no cambian: suman todas las filas y usan el mismo umbral 0 / 1–6 / 7+.
+
+Reglas de la celda en modo único (extienden las de T1):
+
+1. Si `size_mode = 'unique'`, solo se acepta `talle = 0`; un número responde `STOCK_UNKNOWN_SIZE`.
+2. Si `size_mode = 'numeric'`, solo se acepta un talle de la ficha y `talle = 0` responde `STOCK_UNKNOWN_SIZE`.
+3. En una prenda única sin variantes se muestra siempre la fila «Sin variante» en la columna «Único», igual que hoy en numérico; el primer guardado > 0 la persiste y guardar 0 no la crea.
+4. En una prenda única con variantes, cada variante tiene su celda en «Único» y «Sin variante» solo se muestra si ya existe, igual que en numérico.
+5. La tabla de la ficha muestra **una sola columna** «Único» (`talle = 0`) cuando el modo es único; nunca talles numéricos.
+
+### Cambio de modo y borrado del stock
+
+- **Siempre pide una sola confirmación, incluso con 0 unidades.** `PATCH /api/garments/<id>` con un `size_mode` distinto del actual, sin `?confirm=true`, responde 409 `CONFIRMATION_REQUIRED` con `counts.stock = stock.total(rows)`; incluye la fila «Sin variante» y, en único, la columna 0. Con 0, el aviso informa 0 (RF-34).
+- **Al confirmar:** se borran **todas** las filas de `stock` de la prenda (`DELETE ... WHERE prenda_id = :id`), no solo las del talle que se muestra; si el destino es `unique`, se borran también todas las filas de `talle` de la prenda. Después se guarda `size_mode`.
+- **No se reinterpreta nada.** Un 90 no equivale a «Único» ni al revés; no se conservan filas ocultas del modo anterior. Volver al modo anterior no recupera talles ni cantidades.
+- **Transacción única:** el borrado y el cambio de modo se confirman juntos; si algo falla, no queda una prenda con modo nuevo y stock viejo.
+- **Al cambiar de modo la ficha queda sin talles en los dos sentidos** (RF-66): si el `PATCH` trae `talles` junto con el modo nuevo, se ignoran; se cargan después con el editor nuevo.
+
+### Persistencia y migración
+
+- El modo se guarda en **`prenda.size_mode`** (`VARCHAR(10)`, `NOT NULL`, por defecto `numeric`, valores `numeric`/`unique`). No se infiere de las filas de `talle`: una prenda única sin stock y una numérica sin talles se verían iguales.
+- `db.create_all()` **no agrega columnas** a una tabla existente. T14 incluye una migración idempotente al arrancar: `PRAGMA table_info(prenda)` y, si falta, `ALTER TABLE prenda ADD COLUMN size_mode VARCHAR(10) NOT NULL DEFAULT 'numeric'`. Las prendas existentes quedan en `numeric`, que es el comportamiento actual, sin perder talles, stock, fotos ni vínculos (RNF-3).
+- El `CHECK` de valores válidos se declara en el modelo para bases nuevas y se valida también en el servicio, porque SQLite no permite agregar un `CHECK` con `ALTER TABLE` sin reconstruir la tabla.
+- **Riesgo:** si el `ALTER` no puede correr, la app debe fallar al arrancar y no a mitad de una consulta; se prueba con una base del esquema anterior y con dos arranques seguidos.
+- **Alternativa descartada:** una tabla `prenda_size_mode` de una fila por prenda evita el `ALTER`, pero agrega una tabla y un join a cada lectura por un solo escalar. Queda como plan B si el usuario prefiere no tocar la tabla `prenda`.
+
+### Impacto en búsqueda, filtros y movimiento
+
+- **Búsqueda (003):** el ítem lleva `size_mode`; `?size=unico` coincide con prendas únicas (propias o de terceros) y un número solo con numéricas que tengan ese talle; los conjuntos no coinciden con ninguno. Las opciones de talle pasan a `[{value, label}]` para incluir «Único» sin mezclar tipos.
+- **Movimiento (002 RF-31):** T13 amplía `stock.move_to_third_party_error(kind, total, has_variants)`: a terceros se rechaza si hay stock > 0 **o** variantes; de terceros a propia se rechaza siempre con variantes guardadas (`THIRD_PARTY_VARIANTS`). El modo de talles no agrega una condición nueva: mover dentro de marcas propias conserva talles, modo y stock.
+- **Conteos:** el stock de una prenda única se cuenta con `stock.total`, sin distinguir la columna 0; no hay conteos nuevos.
+
 ## Servicio puro `backend/services/stock.py` y sus tests
 
 Sin Flask ni SQLAlchemy: recibe números, listas y diccionarios en memoria. Los tests van primero y se escriben en `backend/tests/test_stock.py` (servicio) y `backend/tests/test_stock_model.py` (base).
@@ -104,13 +152,16 @@ Sin Flask ni SQLAlchemy: recibe números, listas y diccionarios en memoria. Los 
 | `state(total)` | `"sin_stock"` (0), `"poco_stock"` (1–6) o `"con_stock"` (7+) (RF-22) | 0, 1, 6, 7 y 100 |
 | `STATE_LABELS` | etiquetas en español «Sin stock», «Poco stock», «Con stock», «Ficha técnica» (RF-23) | el test comprueba las cuatro etiquetas exactas |
 | `summary(total)` | `{"total", "state", "label"}` a partir del total, para que ficha y listas usen una sola cuenta (RF-21, RF-25) | 0 → «Sin stock»; 7 → «Con stock» |
+| `UNIQUE_TALLE = 0` | clave de la columna «Único» en `stock.talle`; no es un talle numérico (RF-33) | los talles numéricos son positivos; 0 se acepta solo en modo `unique` |
+| `loss_for_mode(rows)` | unidades del modo anterior para el aviso de cambio (RF-34) | suma todas las filas, incluidas «Sin variante» y `talle = 0`; 0 → 0 |
 | `set_total(piece_totals)` | mínimo de los totales de las piezas propias, o `None` si no hay ninguna (RF-3) | 8 y 3 → 3; una sola pieza → su total; lista vacía → `None` |
 | `variant_rows(rows, variant_id)` / `sizes_rows(rows, sizes)` | filtra filas de una variante o de unos talles, para los conteos de pérdida | filtra sin mezclar «Sin variante» |
 | `loss_for_variant(rows, variant_id)` | unidades de una variante, **sin** contar «Sin variante» (RF-27) | 4 en la variante y 9 en «Sin variante» → 4 |
 | `loss_for_sizes(rows, sizes)` | unidades de esos talles en todas las variantes + «Sin variante» (RF-28) | dos talles con 3 y 5 → 8 |
 | `loss_for_garments(rows, garments)` | unidades que se pierden al borrar prendas; ignora los conjuntos (RF-30) | prenda con 6, archivada con 4 y conjunto → 10 |
 | `removed_sizes(current, new)` | talles de la ficha que el `PATCH` quita, para pedir una sola confirmación (RF-28) | quitar 90 y 95 → `[90, 95]`; agregar no pide nada |
-| `move_to_third_party_error(kind, total)` | `Error` si se quiere mover a terceros una prenda con stock > 0 (RF-31); las carpetas no pasan por acá, porque se rechazan siempre más arriba (ver riesgos) | prenda con 2 → error; con 0 → `None`; conjunto → `None` |
+| `move_to_third_party_error(kind, total, has_variants=False)` | `Error` si se quiere mover a terceros una prenda con stock > 0 **o** con variantes (RF-31; T13); las carpetas no pasan por acá, porque se rechazan siempre más arriba (ver riesgos) | prenda con 2 → error; con 0 y sin variantes → `None`; con 0 y una variante → error; conjunto → `None` |
+| `move_from_third_party_error(kind, stored_variants, target_type)` | `Error` si se quiere mover de terceros a propia una prenda con variantes guardadas (RF-31; T13) | terceros→propia con 1 variante → `THIRD_PARTY_VARIANTS`; con 0 → `None`; destino terceros → `None` |
 
 ## API
 
@@ -130,7 +181,7 @@ La ficha devuelve el detalle completo; las listas, solo el resumen:
 }
 ```
 
-- **Prenda de marca propia:** `rows` con las filas guardadas, `editable: true` (RF-1).
+- **Prenda de marca propia:** `rows` con las filas guardadas, `editable: true` (RF-1). En una prenda de talle único, cada fila trae `talle: 0` y la ficha agrega `size_mode: "unique"`; la UI muestra la columna «Único» (RF-33).
 - **Prenda de marca de terceros:** `total: 0`, `state: "ficha_tecnica"`, `label: "Ficha técnica"`, `rows: []`, `editable: false` (RF-1, RF-20).
 - **Conjunto con piezas propias en marca propia:** `total` = mínimo calculado, `rows: []`, `editable: false` (RF-3, RF-20).
 - **Conjunto vacío, sin piezas propias o en marca de terceros:** `stock: null` (RF-4).
@@ -210,11 +261,11 @@ Sigue `docs/design.md` (390 px, paleta, etiquetas de estado ya definidas, áreas
 
 ## Riesgos y decisiones de implementación
 
-- **Datos existentes sin stock.** Como no se agrega ninguna columna, no hay migración: al arrancar, `create_all` crea `stock` y las prendas existentes quedan con total 0 y «Sin stock». Riesgo residual: si en algún momento hubo una tabla `stock` de prueba con otro esquema, la base local de desarrollo se borra (`backend/taller.db`, RNF-3 cubre las bases reales). El test de reinicio de `test_performance.py` se extiende con stock para probarlo.
+- **Datos existentes sin stock.** La tabla `stock` no requiere migración: al arrancar, `create_all` la crea y las prendas existentes quedan con total 0 y «Sin stock». El único cambio de esquema de este lote es `prenda.size_mode` (T14 de la 001), con `ALTER TABLE` idempotente y prueba sobre una base del esquema anterior. Riesgo residual: si en algún momento hubo una tabla `stock` de prueba con otro esquema, la base local de desarrollo se borra (`backend/taller.db`, RNF-3 cubre las bases reales). El test de reinicio de `test_performance.py` se extiende con stock y modo de talles para probarlo.
 - **Unicidad con `NULL`.** Resuelta con `variante_key` (0 = sin variante) más un `CHECK` de coherencia; queda un solo índice único y se prueba en la base, no solo en el servicio.
-- **Rendimiento de listas con 500 prendas.** Dos consultas fijas por página y ninguna por prenda; la cota del test sube de 8 a 11 y sigue siendo independiente del total. Inicio ya carga cada ficha para mostrar la foto (comportamiento de la 001); esta spec no lo empeora (una consulta más por ficha) y el estado de Inicio sale de ese mismo detalle.
+- **Rendimiento de listas con 500 prendas.** Dos consultas fijas por página y ninguna por prenda; la cota del test sube de 8 a 11 y sigue siendo independiente del total. Inicio usa la búsqueda global de la 003 (8 consultas fijas, sin N+1) y el estado sale de ese mismo snapshot.
 - **Borrado de talles con stock.** El `PATCH` de talles reemplaza todas las filas de `talle`; si no se borrara el stock de los talles quitados quedarían filas invisibles que igual suman al total. Se diffean los talles viejos y nuevos en el servicio (`removed_sizes`), se pide una sola confirmación con la suma y se borran las filas en la misma transacción. Los otros caminos que borran talles (prenda, marca, carpeta) borran stock junto con la prenda.
-- **Cambio de marca por movimiento de prenda.** Se mira la marca de la carpeta destino: si es `terceros` y la prenda tiene stock > 0, se rechaza; con 0 se permite y dentro de propias se conserva todo. Un conjunto se puede mover siempre (no tiene stock propio). Solo se aplica a prendas y conjuntos: las carpetas no se mueven entre marcas (siguiente punto).
+- **Cambio de marca por movimiento de prenda.** Se mira la marca de la carpeta destino y la actual: a `terceros` se rechaza si la prenda tiene stock total > 0 **o** variantes; de `terceros` a `propia` se rechaza siempre mientras tenga variantes guardadas, aunque la app las ignore (T13). Con stock 0 y sin variantes se permite, y dentro de propias se conserva todo. Un conjunto se puede mover siempre (no tiene stock propio). Solo se aplica a prendas y conjuntos: las carpetas no se mueven entre marcas (siguiente punto).
 - **Mover carpetas a otra marca: no hay nada nuevo que hacer.** `PATCH /api/folders/<id>` ya devuelve `FOLDER_OTHER_BRAND` cuando el destino es de otra marca, porque el árbol vive dentro de una marca (spec 001, RF-5 y RF-11): una carpeta **nunca** cambia de marca, con o sin stock, no existe el caso «carpeta con todo en 0 se mueve». La 002 lo documenta y lo cubre con un test de regresión en `test_folders_api.py` (carpeta con stock en su subárbol y con todo en 0: las dos veces `FOLDER_OTHER_BRAND`), sin código ni error nuevo. Habilitar el movimiento entre marcas sería un cambio de la 001, fuera de esta spec.
 - **Sin historial ni autor** (RF-26): ninguna tabla nueva guarda quién ni cuándo; el stock es el último valor guardado.
 - **Dos celulares a la vez:** gana el último guardado, celda por celda; la concurrencia real es de la spec 005.

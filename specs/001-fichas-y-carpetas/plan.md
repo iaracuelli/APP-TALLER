@@ -1,6 +1,8 @@
 # Plan 001 · Fichas de prendas y carpetas
 
 > Estado: aprobado. Tecnología y decisiones de implementación de la spec 001 (aprobada en `spec.md`).
+>
+> **Cambios de campo (09/12/2026):** aprobados con `spec.md` y `docs/design.md`. Este plan agrega las tareas **T13, T14, T17 y T18**; **T15 y T16** (vista de lista o miniaturas y nuevo Inicio) se documentan en el plan de la 003 para no duplicar el mismo componente, y sus tareas viven en `specs/003-busqueda-y-filtros/tasks.md`.
 
 ## Arquitectura
 
@@ -50,7 +52,7 @@ Sin autoría ni historial (RF-59): ninguna tabla guarda quién creó o editó.
 | --- | --- | --- |
 | `marca` | `id`, `name`, `name_key`, `type` (`propia`/`terceros`) | `type` no cambia (RF-1); `name_key` único (RF-3) |
 | `carpeta` | `id`, `name`, `name_key`, `marca_id`, `parent_id` (auto-referencia, nulo = raíz de la marca) | unicidad por `parent_id`; en la raíz, por `marca_id` (RF-9, RF-13) |
-| `prenda` | `id`, `name`, `name_key`, `kind` (`prenda`/`conjunto`), `description`, `fabric`, `carpeta_id`, `archived` (booleano) | `kind` fijo al crear (RF-37); una carpeta por prenda; nombre sin unicidad (RF-55) |
+| `prenda` | `id`, `name`, `name_key`, `kind` (`prenda`/`conjunto`), `description`, `fabric`, `carpeta_id`, `archived` (booleano), `size_mode` (`numeric`/`unique`, por defecto `numeric`) | `kind` fijo al crear (RF-37); una carpeta por prenda; nombre sin unicidad (RF-55); `size_mode` solo se usa en `kind = prenda` (RF-65) |
 | `talle` | `id`, `prenda_id`, `value` (entero) | único por (`prenda_id`, `value`), solo en `kind = prenda` (RF-58) |
 | `variante` | `id`, `prenda_id`, `name`, `name_key` | único por (`prenda_id`, `name_key`) (RF-28); solo en `kind = prenda` |
 | `foto` | `id`, `prenda_id` (nulo), `variante_id` (nulo), `filename`, `position` | exactamente un dueño (prenda o variante); máx. 5 por prenda (RF-18, RF-19) |
@@ -112,7 +114,7 @@ Las fotos se guardan como `uploads/<uuid>.<ext>` después de comprimir (RF-20) y
 - **Inicio** (`#/`): accesos a Marcas y a Archivadas; resumen simple.
 - **Marcas** (`#/marcas`): listado con tipo visible, alta y renombrado; sin opción de archivar (RF-51); estado vacío en español (RF-36).
 - **Carpetas** (`#/marcas/<id>/carpeta/<id>`): ruta completa, subcarpetas, prendas; crear, renombrar, mover y eliminar con confirmación y conteos (RF-7 a RF-14).
-- **Ficha** (`#/prendas/<id>`): fotos con placeholder si no hay, descripción, tela, talles, variantes y "aparece en estos conjuntos" (RF-31, RF-36, RF-44).
+- **Ficha** (`#/prendas/<id>`): fotos con placeholder si no hay, descripción, tela, talles (campo numérico + «Agregar», etiquetas quitables y atajos; o «Talle único»), variantes —solo en marcas propias— y "aparece en estos conjuntos" (RF-31, RF-36, RF-44).
 - **Conjuntos** (`#/conjuntos/nuevo` y edición dentro de la ficha): nombre, carpeta, descripción, fotos y selector de piezas; sin talles, stock ni variantes (RF-37 a RF-46); aviso de conjunto vacío (RF-48).
 - **Archivadas** (`#/archivadas`): prendas y conjuntos archivados, con desarchivar (RF-50).
 
@@ -136,6 +138,68 @@ La prueba en el Android real detectó dos fallos de interfaz que el usuario pidi
 - **Dos botones de foto (T11, RF-21 de la 001 y RF-30 de la 004).** Un solo `<input type="file" accept="image/*">` no alcanza en Android: sin `capture` el selector del sistema ofrece solo la galería, y con `capture` fuerza la cámara; no hay un atributo que ofrezca las dos opciones. Por eso cada lugar donde hoy hay un input pasa a tener **dos inputs ocultos y dos botones de 44 px**: «Sacar foto» (con `capture="environment"`) y «Elegir de la galería» (sin `capture`). Contextos: tira de la ficha de prenda o conjunto (agregar), cada foto de la tira (reemplazar), alta y edición de variante (foto de la variante), alta de conjunto y alta de nota (varias fotos) y nota abierta (agregar foto). Donde el input ya era `multiple` (alta de nota y alta de conjunto), la galería lo conserva y la cámara toma una foto por vez; en los dos casos se respeta el cupo de cinco y los mismos errores. Los dos botones usan el mismo código de subida de hoy (`value = ""` y `click()` sobre el input correspondiente), así que compresión, cupo, `photo_errors` y avisos no cambian. `docs/design.md` deja de decir «Cámara o galería» en la ficha y en Notas y nombra los dos botones, sin tocar colores ni medidas. Un test de contrato en `backend/tests/test_frontend_photo_inputs.py` lee `frontend/index.html` y exige, por contexto, exactamente dos inputs de imagen: uno con `capture="environment"` y otro sin `capture`; se escribe antes del frontend y arranca en rojo.
 - **Controles del visor por encima del zoom (T12, RF-61 de la 001).** La foto del visor se transforma con `scale` (1 a 4) y `translate`; al estar transformada, se dibuja por encima de sus hermanos, y la barra con «Cerrar» viene antes en el orden del documento y no tiene `z-index`, así que la foto ampliada la tapa y se queda con el toque. Los controles anterior/siguiente sí tienen `z-index: 1`, pero comparten el problema cuando la foto se agranda sobre ellos. La corrección es de capas, sin tocar la lógica del zoom: `.viewer` aísla su contexto de apilado (`isolation: isolate`), la barra y las flechas suben a una capa por encima de `.viewer-photo` y de `.viewer-image` (`z-index`, con la barra en `position: relative`), y los controles declaran `pointer-events: auto` mientras la foto queda debajo. No se agranda ni se achica ningún control, no se cambia el `transform-origin` ni los topes 1–4, y no se agrega un overlay que tape la foto. Se verifica en Chrome DevTools con `transform: scale(4)` aplicado por `evaluate` sobre `#viewer-image` (y `document.elementFromPoint` en el centro de «Cerrar»), y a mano en el Android real con zoom 2× y 4×.
 
+## Cambios de campo aprobados (09/12/2026): T13 y T14
+
+Ninguno de estos dos cambios toca la compresión, el cupo de fotos, los conjuntos ni la estructura de carpetas. T13 es de reglas y conteos; T14 toca el modelo de la prenda y la tabla de stock, y por eso lleva su propio apartado de migración.
+
+### T13 · Terceros sin variantes
+
+**Regla única:** la fuente de verdad es el tipo de la marca de la carpeta de la prenda. Se agrega un helper de lectura, por ejemplo `_is_own(garment)` / `_visible_variants(garment, brand)`, que devuelve las variantes guardadas solo si `brand.type == "propia"`; todo lo demás (ficha, conteos, filtros, stock y movimiento) usa esa misma condición. No se migran ni se borran filas de `variante`: se conservan y se ignoran.
+
+| Lugar | Qué cambia | RF |
+| --- | --- | --- |
+| `GET /api/garments/<id>` y respuestas de `PATCH` | En una prenda de terceros, `garment.variants` siempre `[]` y `stock.rows` `[]`/`editable: false` con «Ficha técnica» | 001 RF-26, RF-31; 002 RF-1, RF-20 |
+| `POST /api/garments/<id>/variants`, `PATCH`/`DELETE /api/variants/<id>`, `GET .../deletion-preview` | Rechazan con `VARIANT_ON_THIRD_PARTY` (400 o 409, mensaje en español): no hay vía para crear, editar, borrar ni exponer una variante de terceros | 001 RF-26 |
+| Conteos de baja (`_garment_counts`, `_brand_counts`, `_folder_counts`) | `variants` no suma las ignoradas; `photos` **sí** cuenta las fotos de esas variantes, porque se borran y así lo precisa RF-35; `stock` sigue sumando 0 en terceros | 001 RF-4, RF-14, RF-35 |
+| `_delete_garments` | Sigue borrando las variantes ignoradas y sus fotos como datos guardados; el aviso las cuenta en fotos, no en variantes | 001 RF-35 |
+| `search.build_items` / `build_options` | Solo se recogen nombres de variante cuando `brand_type == "propia"`; la opción de filtro tampoco las ofrece; una prenda de terceros nunca coincide con `?variant=` | 003 RF-6, RF-11 |
+| `_stock_totals` / `_stock_summaries` / `_stock_loss_for_garments` / `_garment_counts` | En terceros el resumen ya es «Ficha técnica» con total 0; los conteos de pérdida (prenda, marca y carpeta) también ignoran las filas sembradas de una prenda de terceros; se agrega un test defensivo de que no asoman en ficha, listas, búsqueda ni avisos de borrado | 002 RF-1, RF-20, RF-30 |
+| Mover prenda | Ver la matriz de abajo | 001 RF-26, RF-34; 002 RF-31 |
+
+**Reglas de movimiento (se implementan en `stock.py` como funciones puras):**
+
+| Desde → hacia | Condición | Resultado |
+| --- | --- | --- |
+| Propia → propia | Cualquiera | Se permite; conserva stock, talles, variantes y fotos (RF-34) |
+| Propia → terceros | Stock total > 0 **o** tiene al menos una variante | `STOCK_TO_THIRD_PARTY`; el mensaje pide primero dejar el stock en 0 y quitar las variantes. No importa que el stock sea 0 si hay variantes |
+| Propia → terceros | Stock total 0 **y** sin variantes | Se permite; puede arrastrar filas de stock en 0, que la app ignora |
+| Terceros → propia | Tiene al menos una variante guardada (aunque la app la ignore) | `THIRD_PARTY_VARIANTS`, siempre, con el mensaje de que no hay forma de quitarlas desde la app (base nueva o a mano) |
+| Terceros → propia | Sin variantes guardadas | Se permite; el stock es 0 por definición |
+| Terceros → terceros | Cualquiera | Se permite; las variantes guardadas siguen ignoradas |
+| Carpeta a otra marca | Cualquiera | `FOLDER_OTHER_BRAND`, como ya define la 001; no se toca |
+
+`stock.move_to_third_party_error(kind, total, has_variants)` amplía la firma actual (hoy solo mira `total`); `stock.move_from_third_party_error(kind, stored_variants, target_type)` es nueva. Las dos se prueban en `test_stock.py` antes de tocar las rutas, y `PATCH /api/garments/<id>` solo orquesta. `DELETE /api/variants/<id>` de una variante ignorada también se rechaza: si se permitiera, la app expondría una forma de borrarla que la spec prohíbe.
+
+**Frontend:** `garment.js` no dibuja `variantsBlock` cuando `brand.type === "terceros"` y las hojas de alta/edición no se abren; no se agrega ningún cartel que explique las variantes ocultas (la ficha de terceros es solo ficha técnica). La ficha sigue mostrando fotos, descripción y tela.
+
+**Tests primero:** `test_variants_api.py` (rechazos y variante sembrada a mano), `test_garments_api.py` (ficha y conteos), `test_brands_api.py` y `test_folders_api.py` (conteos de bajas), `test_search.py` y `test_search_api.py` (filtro y opciones), `test_stock.py` (funciones de movimiento) y `test_stock_api.py` (stock defensivo). Manual a 390 px: ficha de terceros sin sección «Variantes» y sin «+ Variante», con una variante sembrada que no aparece.
+
+### T14 · Talles sin comas, «Talle único» y modo persistente
+
+**Modelo — hace falta un campo nuevo en la prenda.** La decisión es `prenda.size_mode` (`VARCHAR(10)`, `NOT NULL`, por defecto `numeric`, valores `numeric`/`unique`). No alcanza con inferirlo de si hay filas en `talle`: una prenda de talle único sin stock y una numérica sin talles se verían iguales, y RF-65 exige recordar el modo al reabrir y al actualizar (RNF-3). El modo es de la prenda, no de la variante, y un conjunto no lo usa (el `PATCH` de un conjunto responde `SET_SIZE_MODE`).
+
+**Migración e impacto en bases existentes.** `db.create_all()` crea tablas que faltan, pero **no agrega columnas a una tabla existente**. Por eso T14 incluye una migración mínima e idempotente al arrancar: leer `PRAGMA table_info(prenda)` y, si falta `size_mode`, ejecutar `ALTER TABLE prenda ADD COLUMN size_mode VARCHAR(10) NOT NULL DEFAULT 'numeric'` antes de usar el modelo. Las prendas ya cargadas quedan en `numeric`, que es el comportamiento actual (talles numéricos), sin perder talles, stock, fotos ni vínculos. El `CHECK` de valores válidos no se puede agregar con `ALTER` en SQLite: se declara en el modelo para bases nuevas y se valida en el servicio para todas. Se prueba con una base temporal creada con el esquema anterior (sin la columna) y con `test_restarting_with_data_keeps_everything` extendido. Es un cambio de modelo: **requiere el OK explícito del usuario antes de implementar**, según el ⚠ de `AGENTS.md`. La alternativa de una tabla `prenda_size_mode` de una fila por prenda evita el `ALTER`, pero agrega una tabla y un join a cada lectura por un solo escalar; queda como plan B si el usuario prefiere no migrar la tabla.
+
+**«Único» en `stock`: `talle = 0`.** La columna «Único» se guarda en la misma tabla, con `variante_key` como siempre y `talle = 0`. No hace falta una columna nueva ni un índice nuevo: los talles numéricos son enteros positivos (`sizes.normalize` rechaza 0), así que 0 nunca es un talle real y no puede chocar con uno. El único (`prenda_id`, `variante_key`, `talle`) sigue cubriendo las dos filas. Se define `stock.UNIQUE_TALLE = 0` y nadie más escribe el número suelto. En el JSON, una celda de talle único viaja como `{variant_id, talle: 0, cantidad}`; la ficha agrega `size_mode`, y la UI sabe que 0 se muestra como «Único». La fila «Sin variante» y el total no cambian: `stock.total` suma todas las filas, sea `talle = 90` o `talle = 0`.
+
+**API:**
+- `POST /api/garments` acepta `size_mode` (por defecto `numeric`). Con `unique`, `talles` debe venir vacío o no venir; si viene con talles, `SIZES_ON_UNIQUE`.
+- `PATCH /api/garments/<id>` acepta `size_mode`. Si el modo cambia, **siempre** pide confirmación (aun con 0 unidades): sin `?confirm=true` responde 409 `CONFIRMATION_REQUIRED` con `counts.stock = stock.total(rows)` (incluye «Sin variante» y, en único, la columna 0). Al confirmar, borra **todas** las filas de `stock` de la prenda y, si el destino es `unique`, todas las filas de `talle`; luego guarda `size_mode`. Si el modo cambia, cualquier `talles` del mismo pedido se ignora (la ficha queda sin talles en los dos sentidos, como pide RF-66). Si el modo no cambia y la prenda ya es `unique`, un `talles` con valores se rechaza con `SIZES_ON_UNIQUE`.
+- `PUT /api/garments/<id>/stock`: en `unique`, solo acepta `talle == 0`; en `numeric`, solo un talle de la ficha y rechaza 0 con `STOCK_UNKNOWN_SIZE`. El resto de las validaciones (marca propia, variante, cantidad) no cambia.
+- `GET /api/garments/<id>`, `POST` y `PATCH` devuelven `size_mode`; el resumen de listas no lo necesita.
+
+**Búsqueda (003):** el ítem lleva `size_mode`. El filtro de talle acepta números y el valor `unico` (nunca 0): `unico` coincide solo con prendas `unique`; un número solo con prendas `numeric` que tengan ese talle; los conjuntos no coinciden con ninguno. Las opciones de talle pasan a `[{value, label}]` (`90` y `unico`/«Único») para que el cliente no tenga que adivinar; el parámetro `size=unico` se valida en `_search_filters`. Una prenda de terceros de talle único sí coincide con «Único» (003, caso límite).
+
+**Frontend (ficha):** en la hoja de edición, los talles dejan de ser un texto con comas: campo `inputmode="numeric"` + «Agregar», etiquetas quitables, atajos 85–115 que solo agregan, y validación de entero positivo con el mensaje de `sizes.normalize`. Un selector «Talle único» excluyente; al cambiarlo se abre **un solo** diálogo que informa las unidades del modo anterior (puede ser 0) y solo al confirmar se llama al `PATCH` con `?confirm=true`. La tabla de stock usa `size_mode`: una sola columna «Único» (`talle: 0`) o las columnas numéricas; si es numérica sin talles, el aviso de agregar talles; si es única, nunca ese aviso. `filters.js` agrega la opción «Único» al grupo Talle.
+
+**Tests primero (antes de tocar stock):** correr **toda** la suite existente y no avanzar con `pytest` en rojo. Después: `test_sizes.py` (un solo valor, 0/negativo/decimal/texto/vacío, sin duplicar), `test_stock.py` (`UNIQUE_TALLE`, `loss_for_mode`, cambio de modo), `test_stock_model.py` (unicidad con `talle = 0` y `variante_key`, migración), `test_garments_api.py` (crear único, modo por defecto, confirmación con suma, borrado de talles/stock, no recuperación, conjunto rechazado), `test_stock_api.py` (celda 0, rechazo de 90 en único y de 0 en numérico, total/estado), `test_search.py` y `test_search_api.py` (`unico`, OR con 90, opciones, terceros único, conjuntos fuera). Manual a 390 px: teclado numérico, chips, atajos, un solo diálogo, columna «Único» y filtro «Único».
+
+**Riesgos de T14:** (1) el `ALTER` debe correr una sola vez y antes de cualquier consulta; si falla, la app no debe arrancar a medias; (2) el cambio de modo borra stock de forma definitiva: el diálogo debe informar la suma exacta y el `PATCH` sin `confirm` no debe borrar nada; (3) `talle = 0` es un centinela documentado: cualquier código que valide «talle positivo» (incluido `sizes.normalize`) no debe aplicarse a la columna de stock; (4) la búsqueda no debe duplicar el umbral de estado ni inventar un talle 0 visible.
+
+### T15 y T16 (vista e Inicio)
+
+Se implementan en el frontend de esta spec y en el de la 003. La persistencia de la vista, el endpoint de Inicio y los datos de las últimas 4 se deciden en `specs/003-busqueda-y-filtros/plan.md`; las tareas están en `specs/003-busqueda-y-filtros/tasks.md` (T15 y T16). Acá solo se registra que el acceso a Archivadas de Inicio (RF-50) y RNF-1/RNF-3 se re-verifican en T17.
+
 ## Estrategia de tests
 
 - **Primero el test en rojo:** en cada tarea se escribe el test (unitario del servicio o de la API) y se comprueba que falla por la razón correcta antes de escribir el código.
@@ -152,6 +216,8 @@ La prueba en el Android real detectó dos fallos de interfaz que el usuario pidi
 - **Archivos de fotos huérfanos.** Al eliminar una foto o una variante con foto se borra el archivo después de confirmar la fila; si el borrado del archivo falla, se avisa y no se considera exitoso. En una baja masiva (marca o carpeta) la fila se borra igual y la respuesta agrega `photo_file_errors` con los archivos que quedaron: es preferible un huérfano avisado a una baja a medias.
 - **Rendimiento con 500 prendas (RNF-2).** La lista de carpeta pagina (24 prendas por pedido) y las imágenes usan `loading="lazy"` con `width`/`height` fijos y tamaño por CSS. Si la medición real no llega a 3 segundos, la siguiente medida es una miniatura de 320 px generada al subir, sin tocar el original; eso se decide con la medición, no antes.
 - **RNF-3 (actualizar sin perder datos).** La base y `uploads/` quedan fuera del código; el arranque no borra ni recrea tablas existentes (`create_all` solo crea las que faltan).
+- **Cambio de esquema en T14.** `create_all` no agrega columnas: la columna `prenda.size_mode` necesita un `ALTER TABLE` idempotente al arrancar y una prueba con una base del esquema anterior. Sin eso, una base real fallaría al consultar la columna nueva. Es el único cambio de modelo de este lote y requiere aprobación explícita antes de implementarse.
+- **Conteo de fotos de variantes ignoradas.** RF-35 es el requisito más específico y manda: la variante ignorada no suma al conteo de variantes, pero su foto sí suma al de fotos, porque el archivo se borra. RF-4 y RF-14 no excluyen fotos. Si el usuario prefiere que tampoco cuenten las fotos, se cambia solo `_garment_counts`/`_brand_counts`/`_folder_counts` y sus tests.
 
 ## Fuera de alcance
 

@@ -66,6 +66,15 @@ INVALID_GARMENT_KIND = Error(
 INVALID_SIZE = Error(
     "INVALID_SIZE", "los talles deben ser números enteros positivos"
 )
+SIZES_ON_UNIQUE = Error(
+    "SIZES_ON_UNIQUE", "un talle único no admite talles numéricos"
+)
+SET_SIZE_MODE = Error(
+    "SET_SIZE_MODE", "un conjunto no admite modo de talles"
+)
+SIZE_MODE_INVALID = Error(
+    "SIZE_MODE_INVALID", "el modo de talles debe ser 'numeric' o 'unique'"
+)
 SET_NOT_FOUND = Error("SET_NOT_FOUND", "no existe el conjunto", 404)
 SET_PIECE_REQUIRED = Error(
     "SET_PIECE_REQUIRED", "un conjunto necesita al menos una pieza"
@@ -112,7 +121,19 @@ STOCK_NO_UNVARIANT_ROW = Error(
 )
 STOCK_TO_THIRD_PARTY = Error(
     "STOCK_TO_THIRD_PARTY",
-    "primero debe dejar el stock en 0 para mover a una marca de terceros",
+    "primero debe dejar el stock en 0 y quitar las variantes para mover a una marca de terceros",
+)
+THIRD_PARTY_VARIANTS = Error(
+    "THIRD_PARTY_VARIANTS",
+    "no se puede mover a una marca propia porque tiene variantes guardadas que no se pueden quitar desde la app",
+)
+THIRD_PARTY_STOCK = Error(
+    "THIRD_PARTY_STOCK",
+    "no se puede mover a una marca propia porque tiene stock guardado que no se puede quitar desde la app",
+)
+VARIANT_ON_THIRD_PARTY = Error(
+    "VARIANT_ON_THIRD_PARTY",
+    "las prendas de marcas de terceros no llevan variantes",
 )
 SEARCH_INVALID_FILTER = Error(
     "SEARCH_INVALID_FILTER",

@@ -18,6 +18,7 @@ import {
   subfoldersOf,
 } from "../data.js";
 import {
+  bindSizeEditor,
   clearError,
   closeDialog,
   confirmAction,
@@ -31,23 +32,32 @@ import {
   loadingView,
   openActions,
   openSheet,
-  parseSizes,
   renderView,
   setBusy,
   setShell,
   showError,
   stockQuantityLabel,
   stockTag,
+  tag,
   thumbnail,
   toast,
 } from "../ui.js";
 import { openSetCreate } from "./sets.js";
+import {
+  getViewMode,
+  onViewModeChange,
+  viewModeControl,
+} from "../view-mode.js";
 
 let activeToken = 0;
 let current = null;
 let renameTarget = null;
 let moveTarget = null;
+let viewControl = null;
 let garmentPages = { items: [], pagination: null, loading: false };
+const createSizeEditor = bindSizeEditor(
+  document.querySelector('[data-size-editor="garment-create"]'),
+);
 
 function countLabel(count) {
   return `${count} ${count === 1 ? "prenda" : "prendas"}`;
@@ -145,8 +155,21 @@ function folderRow(snapshot, folder) {
   ]);
 }
 
-function garmentRow(garment, path) {
+function garmentTags(garment) {
   const stock = stockTag(garment.stock);
+  const tags = [];
+
+  if (garment.kind === "conjunto") {
+    tags.push(tag("Conjunto", "conjunto"));
+  }
+  if (stock) {
+    tags.push(stock);
+  }
+  return tags;
+}
+
+function garmentRow(garment, path) {
+  const tags = garmentTags(garment);
 
   return el("li", {}, [
     el(
@@ -160,13 +183,72 @@ function garmentRow(garment, path) {
         el("span", { className: "row-text" }, [
           el("span", { className: "row-title", text: garment.name }),
           el("span", { className: "row-subtitle", text: path }),
-          stock ? el("span", { className: "row-tags" }, [stock]) : null,
+          tags.length ? el("span", { className: "row-tags" }, tags) : null,
         ]),
         el("span", { className: "row-chevron" }, [icon("chevron", 20)]),
       ],
     ),
   ]);
 }
+
+function garmentCard(garment) {
+  const tags = garmentTags(garment);
+
+  return el("li", {}, [
+    el(
+      "a",
+      {
+        className: "garment-card",
+        attrs: { href: `#/prendas/${garment.id}` },
+      },
+      [
+        thumbnail(
+          garment.photo || null,
+          `Foto de ${garment.name}`,
+          "card-thumb",
+          200,
+        ),
+        el("span", { className: "card-text" }, [
+          el("span", { className: "card-title", text: garment.name }),
+          tags.length ? el("span", { className: "row-tags" }, tags) : null,
+        ]),
+      ],
+    ),
+  ]);
+}
+
+function garmentNode(garment, path) {
+  return getViewMode() === "grid"
+    ? garmentCard(garment)
+    : garmentRow(garment, path);
+}
+
+function renderGarmentList() {
+  if (!current || current.folderId === null) {
+    return;
+  }
+  const list = document.getElementById("garment-list");
+  if (!list) {
+    return;
+  }
+
+  const grid = getViewMode() === "grid";
+  const path = pathForFolder(current.snapshot, current.folderId).join(" > ");
+  list.className = grid ? "card-grid" : "list";
+  list.replaceChildren(
+    ...garmentPages.items.map((garment) =>
+      grid ? garmentCard(garment) : garmentRow(garment, path),
+    ),
+  );
+}
+
+onViewModeChange(() => {
+  if (!current || !isRouteActive(activeToken)) {
+    return;
+  }
+  viewControl?.sync();
+  renderGarmentList();
+});
 
 function moreButton() {
   const button = el("button", {
@@ -203,7 +285,7 @@ async function loadMoreGarments(button) {
     const path = pathForFolder(current.snapshot, current.folderId).join(" > ");
     const list = document.getElementById("garment-list");
     for (const garment of next.garments) {
-      list?.append(garmentRow(garment, path));
+      list?.append(garmentNode(garment, path));
     }
 
     garmentPages.items.push(...next.garments);
@@ -260,19 +342,26 @@ async function renderCurrent() {
     );
   }
 
+  viewControl = null;
+
   if (garmentPages.items.length > 0) {
+    const grid = getViewMode() === "grid";
     parts.push(el("p", { className: "section-label", text: "Prendas" }));
+    viewControl = viewModeControl();
+    parts.push(el("div", { className: "view-mode-bar" }, [viewControl]));
     parts.push(
       el(
         "ul",
         {
-          className: "list",
+          className: grid ? "card-grid" : "list",
           attrs: {
             id: "garment-list",
             "aria-label": "Prendas de la carpeta",
           },
         },
-        garmentPages.items.map((garment) => garmentRow(garment, path)),
+        garmentPages.items.map((garment) =>
+          grid ? garmentCard(garment) : garmentRow(garment, path),
+        ),
       ),
     );
     if (garmentPages.pagination?.has_more) {
@@ -407,6 +496,7 @@ function openGarmentCreate() {
   }
   const form = document.getElementById("garment-create-form");
   form.reset();
+  createSizeEditor.set([], "numeric");
   clearError("garment-create-error");
   document.getElementById("garment-create-context").textContent =
     `Se guardará en «${pathForFolder(current.snapshot, current.folderId).join(" > ")}».`;
@@ -550,7 +640,7 @@ document
         folderId: current.folderId,
         description: document.getElementById("garment-create-description").value,
         fabric: document.getElementById("garment-create-fabric").value,
-        talles: parseSizes(document.getElementById("garment-create-sizes").value),
+        ...createSizeEditor.payload(),
       });
       invalidateAll();
       closeDialog("garment-create-sheet");
