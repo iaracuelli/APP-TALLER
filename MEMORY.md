@@ -2,7 +2,7 @@
 Memoria entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aporte.
 
 ## Estado actual
-- Specs 001 a 004 implementadas; T13–T18 cerradas en local. `pytest` **556** en verde (último cierre: una fila de stock en 0 ya bloquea el paso a propia). Frontend PWA sin frameworks ni build; interfaz a 390 px y textos en español.
+- Specs 001 a 004 implementadas; T13–T19 verificadas en local. `pytest` **559** en verde (556 + 3 de T19; una fila de stock en 0 ya bloquea el paso a propia). Frontend PWA sin frameworks ni build; interfaz a 390 px y textos en español.
 - Backend: Flask + SQLite; marcas, carpetas, prendas, talles con modo, fotos, variantes, conjuntos, archivo, stock, insumos y notas.
 - Falta la prueba física en el Android real de T11/T12 y medir RNF-2/RNF-3 en Android (ver «Próximos pasos»).
 
@@ -19,6 +19,7 @@ Memoria entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aport
 - Inicio (T16): `search()` devuelve `latest` (máx. 4 no archivadas, por `id` descendente) desde los ítems ya armados, sin consultas extra. `home.js` dibuja tarjetas + Archivadas + últimas 4 sin búsqueda, y contador + vista + resultados con texto/filtros. `view-mode.js` guarda `localStorage["taller.viewMode"]`.
 - Insumos y notas (004): `supplies.py` y `notes.py` puros; `note_photo` en tabla propia, cupo de 5 independiente del de prendas, sin autor ni historial. Las notas se crean antes de procesar fotos y devuelven `photo_errors`; borrar pide confirmación.
 - Dos botones de foto (T11): cada contexto tiene un input con `capture="environment"` y otro sin `capture`; `ui.js` centraliza `photoChoiceButtons`/`bindPhotoPicker`. Visor (T12): `.viewer` con `isolation: isolate` y controles en `z-index` superior.
+- Foto de variante (T19): `createVariant`/`updateVariant` son `async` y usan `readResponse(await fetch(...))` en la rama `FormData`; `resetPhotoPicker` de `ui.js` limpia inputs y «Foto elegida» desde el `finally` de alta y edición, así un fallo no deja la foto para la variante siguiente (RF-67). Prenda, conjunto y nota no cambiaron.
 - RNF-3 local: medición única en T18 con corpus de 500 activos y 512 JPEG reales en `uploads/` (método y cifras en `specs/001-fichas-y-carpetas/tasks.md`). Es indicativa; Android pendiente.
 
 ## Aprendizajes y errores a evitar
@@ -27,9 +28,10 @@ Memoria entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aport
 - Al agregar bloques a `home.js`, guardarlos en `nodes` antes de `updateChrome()`. El navegador cachea `home.js`: usar `navigate_page` con `ignoreCache`.
 - No ordenar variantes por nombre visible con `sorted()` (elige «Bebe»); usar `_spanish_order_key`. `ui.el` pone `id` solo dentro de `attrs`.
 - PowerShell 5 manda JSON en latin-1: sembrar tildes con Python UTF-8. Un `await` en función normal rompe el módulo: `node --check`.
+- `readResponse(fetch(...))` sin `await` pasa una promesa y truena con «response.json is not a function»; el test de contrato de T19 lo impide en todo `api.js`. Al limpiar formularios de foto, hacerlo en `finally` y también la etiqueta «Foto elegida».
 - 004: SQLite no controla FKs sin `PRAGMA foreign_keys=ON`; los CHECK/UNIQUE sí. No dupliques el 5 de fotos ni los máximos 80/40/2000; el frontend solo espeja el cupo. No muestres fecha ni autor en Notas.
 - Stock en terceros: las filas viejas no se ven ni se editan; por eso no se puede volver a propia con al menos una fila de stock (aunque sea 0) o variantes. El rechazo usa `has_stock_rows` (bool), no el total. Los tests siembran `Stock`/`Variant` directo en la base.
 
 ## Próximos pasos
-- Android real: RF-21/RF-30 (cámara/galería, T11), RF-61/RF-63 (zoom, T12), RNF-2 (500 prendas) y RNF-3 (500 prendas con Wi-Fi). No marcar esos criterios antes.
+- Android real: RF-21/RF-30 (cámara/galería, T11), RF-61/RF-63 (zoom, T12), RNF-2 (500 prendas), RNF-3 (500 prendas con Wi-Fi) y RF-26/RF-67 (foto de variante, T19). No marcar esos criterios antes.
 - Si aparece una regla permanente, proponerla en `AGENTS.md`.

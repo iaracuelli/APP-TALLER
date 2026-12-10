@@ -3,6 +3,8 @@
 > Estado: aprobado. Tecnología y decisiones de implementación de la spec 001 (aprobada en `spec.md`).
 >
 > **Cambios de campo (09/12/2026):** aprobados con `spec.md` y `docs/design.md`. Este plan agrega las tareas **T13, T14, T17 y T18**; **T15 y T16** (vista de lista o miniaturas y nuevo Inicio) se documentan en el plan de la 003 para no duplicar el mismo componente, y sus tareas viven en `specs/003-busqueda-y-filtros/tasks.md`.
+>
+> **Corrección de campo (10/12/2026):** agrega la tarea **T19**, solo de frontend, por el fallo de la foto de variante en el Android real (ver «Corrección de campo (10/12/2026): T19»). No toca backend, modelo de datos, compresión ni cupo de fotos.
 
 ## Arquitectura
 
@@ -199,6 +201,17 @@ Ninguno de estos dos cambios toca la compresión, el cupo de fotos, los conjunto
 ### T15 y T16 (vista e Inicio)
 
 Se implementan en el frontend de esta spec y en el de la 003. La persistencia de la vista, el endpoint de Inicio y los datos de las últimas 4 se deciden en `specs/003-busqueda-y-filtros/plan.md`; las tareas están en `specs/003-busqueda-y-filtros/tasks.md` (T15 y T16). Acá solo se registra que el acceso a Archivadas de Inicio (RF-50) y RNF-1/RNF-3 se re-verifican en T17.
+
+### Corrección de campo (10/12/2026): T19 · Foto de variante y formulario limpio
+
+Solo frontend: no hay ruta nueva, ni tabla, ni migración, ni cambio en la compresión o en el cupo de cinco.
+
+- **Síntoma en el Android real:** crear una variante con foto —de cámara o de galería— mostraba «response.json is not a function» y la variante no se guardaba; lo mismo al agregar una foto a una variante existente. La foto del intento fallido quedaba elegida en la hoja y se subía con la variante siguiente: la foto de una «Rosa» que falló al crearse terminó en una «Verde» creada después sin foto.
+- **Causa:** `createVariant` y `updateVariant` de `frontend/js/api.js` pasan `fetch(...)` **sin `await`** a `readResponse`, que hace `await response.json()`. Recibe una `Promise` en lugar de una `Response`, así que el `json()` no existe y la subida nunca se completa; el `catch` del formulario muestra el mensaje y la hoja queda abierta con la foto todavía elegida. `request()`, `sendPhoto`, `createSet` y `createNote` sí usan `readResponse(await fetch(...))` y por eso prenda, conjunto y nota no tienen el problema.
+- **Arreglo (dos partes, ambas de frontend):**
+  1. `frontend/js/api.js`: agregar `await` a las dos llamadas que hoy pasan la promesa (`createVariant` y `updateVariant`, en la rama que manda `FormData`). No cambian rutas, cuerpos, cabeceras ni compresión.
+  2. `frontend/js/views/garment.js`: cuando falla el `submit` de `variant-create` o de `variant-edit`, además de mostrar el error, limpiar el formulario completo: los dos inputs del selector de foto (`value = ""`, y el selector ya limpia el otro al cambiar) y la etiqueta «Foto elegida» de `bindPhotoPicker`. Hoy `form.reset()` solo corre en el camino feliz. Si conviene, el reset se centraliza en `frontend/js/ui.js` junto a `bindPhotoPicker`/`pickedPhoto` para no duplicar la limpieza en las dos hojas; no se agrega texto nuevo a la interfaz.
+- **Verificación:** test de contrato nuevo en `backend/tests/test_frontend_variant_photo_api.py` que lee `frontend/js/api.js` (no toca backend) y exige que `createVariant` y `updateVariant` usen `readResponse(await fetch(...))` —o, visto al revés, que no exista el patrón `readResponse(fetch(`— y que `sendPhoto`, `createSet` y `createNote` sigan esperando la respuesta. Se escribe antes del arreglo y arranca en rojo. La limpieza del formulario y los dos tipos de foto se prueban a mano en el Android real con los pasos de T19; `node --check` sobre `api.js`, `garment.js` y `ui.js`, y `pytest` completo en verde.
 
 ## Estrategia de tests
 

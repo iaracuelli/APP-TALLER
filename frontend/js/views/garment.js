@@ -35,6 +35,7 @@ import {
   photoChoiceButtons,
   pickedPhoto,
   renderView,
+  resetPhotoPicker,
   setBusy,
   setShell,
   showError,
@@ -1047,11 +1048,17 @@ document
       });
       invalidateAll();
       closeDialog("variant-create-sheet");
-      form.reset();
       await reload();
     } catch (error) {
       showError("variant-create-error", error.message);
     } finally {
+      // Un fallo no puede dejar la foto elegida para la variante siguiente (RF-67).
+      form.reset();
+      resetPhotoPicker({
+        cameraId: "variant-create-photo-camera",
+        galleryId: "variant-create-photo-gallery",
+        labelId: "variant-create-photo-chosen",
+      });
       setBusy(button, false);
     }
   });
@@ -1082,6 +1089,13 @@ document
     } catch (error) {
       showError("variant-edit-error", error.message);
     } finally {
+      // Un fallo no puede dejar la foto elegida para la próxima edición (RF-67).
+      form.reset();
+      resetPhotoPicker({
+        cameraId: "variant-edit-photo-camera",
+        galleryId: "variant-edit-photo-gallery",
+        labelId: "variant-edit-photo-chosen",
+      });
       setBusy(button, false);
     }
   });

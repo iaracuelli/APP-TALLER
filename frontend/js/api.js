@@ -177,13 +177,13 @@ export function deleteGarment(id, { confirm = false } = {}) {
   return request(`/api/garments/${id}${query}`, { method: "DELETE" });
 }
 
-export function createVariant(garmentId, { name, file } = {}) {
+export async function createVariant(garmentId, { name, file } = {}) {
   if (file) {
     const body = new FormData();
     body.append("name", name);
     body.append("file", file);
     return readResponse(
-      fetch(`/api/garments/${garmentId}/variants`, {
+      await fetch(`/api/garments/${garmentId}/variants`, {
         method: "POST",
         headers: { Accept: "application/json" },
         body,
@@ -196,7 +196,7 @@ export function createVariant(garmentId, { name, file } = {}) {
   });
 }
 
-export function updateVariant(id, { name, file } = {}) {
+export async function updateVariant(id, { name, file } = {}) {
   if (file) {
     const body = new FormData();
     if (name !== undefined) {
@@ -204,7 +204,7 @@ export function updateVariant(id, { name, file } = {}) {
     }
     body.append("file", file);
     return readResponse(
-      fetch(`/api/variants/${id}`, {
+      await fetch(`/api/variants/${id}`, {
         method: "PATCH",
         headers: { Accept: "application/json" },
         body,

@@ -163,6 +163,17 @@ export function pickedPhoto(cameraId, galleryId) {
   );
 }
 
+// Limpia el selector de foto y la etiqueta «Foto elegida» (RF-67).
+export function resetPhotoPicker({ cameraId, galleryId, labelId = null }) {
+  document.getElementById(cameraId).value = "";
+  document.getElementById(galleryId).value = "";
+  if (labelId) {
+    const label = document.getElementById(labelId);
+    label.textContent = "";
+    label.hidden = true;
+  }
+}
+
 export function iconButton(label, name, onClick) {
   return el(
     "button",

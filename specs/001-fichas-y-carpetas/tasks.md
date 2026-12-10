@@ -1,6 +1,6 @@
 # Tareas 001 · Fichas de prendas y carpetas
 
-> 19 tareas implementadas (T0 a T18), incluidas las cinco de los cambios de campo del 09/12/2026 (T14 a T18), aprobados el 10/12/2026. Se hicieron en orden: cada una dejó `pytest` en verde y la app usable.
+> 20 tareas (T0 a T19): T0 a T18 implementadas, incluidas las cinco de los cambios de campo del 09/12/2026 (T14 a T18), aprobados el 10/12/2026; **T19 quedó verificada en local y pendiente de la prueba en Android** (corrección de campo del 10/12/2026). Se hicieron en orden: cada una dejó `pytest` en verde y la app usable.
 > **Ninguna tarea se da por hecha con `pytest` en rojo.** La última de las originales (T9, rendimiento) es la recortable si hay que reducir alcance: las nueve anteriores funcionan sin ella. De las nuevas, T18 es la de integración; T15 y T16 se detallan en `specs/003-busqueda-y-filtros/tasks.md` para no duplicar el mismo componente.
 
 ---
@@ -410,6 +410,40 @@ En todos los casos, ningún botón abre la opción del otro y los avisos de erro
 - [x] `MEMORY.md` queda con el estado final, las decisiones de `size_mode`/`talle = 0`/`latest` y los errores a evitar.
 
 > **Verificación de T18 (10/12/2026):** línea base **548 tests** en verde; al cerrar, **553 tests** en verde en tres corridas completas consecutivas, sin omitidos ni fallos intermitentes (5 nuevos: 1 de migración con la base anterior completa y 4 de integración del corpus mixto). Migración: una base sin `size_mode` con propia con variantes/stock/fotos, tercera con dos variantes sembradas y su foto, prenda numérica, prenda sin talles (futura única), conjunto con pieza, archivada con stock, dos insumos y una nota con foto arranca dos veces; la columna se agrega una sola vez, todo se conserva, las prendas quedan en `numeric` y la prenda de terceros sigue con `variants: []`, `Ficha técnica`, `stock` ignorado en ficha/listas/filtros/conteos y movimiento a propia rechazado con `THIRD_PARTY_VARIANTS`. Corpus de **500 activos** (460 prendas + 52 conjuntos − 12 archivados) mezclando propias y terceros, numéricas y únicas, con y sin stock/variantes: búsqueda con **8 consultas fijas** (`big_queries == small_queries == 8`, `<= 12`) y carpeta con **8** (`<= 11`), sin N+1; contrato `results/total/filters/latest` con `total == len(results) == 500`, últimas 4 por alta y no archivadas, etiquetas y filtros coherentes, incluido «Único» (136 prendas) y variantes de terceros fuera. RNF-3 local quedó unificado en la medición de cierre de la segunda vuelta (ver «Cierre de validación T13–T18», al final de este archivo); el Android real sigue pendiente. Recorrido manual a 390 px: Inicio sin búsqueda, marcas, carpeta, ficha numérica, cambio a talle único con confirmación de **7 unidades** y tabla «Único» vacía, ficha de terceros sin variantes, alta y edición de prenda con talles 90/95/100, búsqueda «camisa» + «Único» (1 resultado), lista/miniaturas con preferencia compartida y recordada, Archivadas con archivar y desarchivar, insumos, notas y visor con anterior/siguiente y «Cerrar»; `scrollWidth = 390` en todas las pantallas, controles de 44 px (los checkboxes de insumos van dentro de un label de 64 px), textos en español y consola limpia (solo el 404 de `favicon.ico`).
+
+---
+
+## T19 · Foto de variante y limpieza del formulario 🟡 *(local verificado; falta Android)*
+
+**Objetivo:** que crear o editar una variante con foto funcione igual que subir una foto de una prenda, un conjunto o una nota, y que un intento fallido no deje la foto elegida en la hoja para que la suba la variante siguiente. Corrección de campo del 10/12/2026 detectada en el Android real.
+
+**RF:** RF-26 y RF-67 de la 001. Re-verifica RF-18, RF-20, RF-21, RF-22, RF-23, RF-24, RF-25, RF-29, RNF-1 y RNF-4 de la 001, y RF-27 a RF-30 de la 004 (notas y sus fotos no cambian).
+
+**Archivos:** `frontend/js/api.js` (`createVariant` y `updateVariant` con `readResponse(await fetch(...))`), `frontend/js/views/garment.js` (al fallar el alta o la edición, limpiar los dos inputs de foto y la etiqueta «Foto elegida» además de mostrar el error), `frontend/js/ui.js` (solo si conviene centralizar el reset del selector junto a `bindPhotoPicker`/`pickedPhoto`), `backend/tests/test_frontend_variant_photo_api.py` (nuevo: test de contrato que lee `frontend/js/api.js`). Sin cambios de backend, del modelo de datos, de la compresión ni del cupo de cinco.
+
+**Tests primero:**
+- En `backend/tests/test_frontend_variant_photo_api.py`, un test de contrato que lea `frontend/js/api.js` con `Path(...).read_text(encoding="utf-8")` y compruebe que, en las ramas que mandan `FormData`, `createVariant` y `updateVariant` usan `readResponse(await fetch(...))`; de forma complementaria, que en todo el archivo no exista el patrón `readResponse(fetch(`. Debe fallar antes del arreglo, porque hoy las dos funciones pasan la promesa sin `await` (es el «response.json is not a function» del Android real).
+- En el mismo archivo, comprobar que `sendPhoto`, `createSet` y `createNote` siguen con `await fetch(` dentro de `readResponse(` (hoy ya lo tienen; el test impide que un arreglo las rompa).
+- `node --check` sobre `api.js`, `garment.js` y `ui.js`, y `pytest` completo en verde con el test nuevo.
+
+**Prueba manual (Android real, después de los tests):**
+1. Crear una variante con «Sacar foto»: se guarda con su foto, sin el error «response.json is not a function» y sin consumir cupo de la prenda.
+2. Crear otra variante con «Elegir de la galería»: se guarda igual que con la cámara.
+3. Abrir una variante existente, elegir una foto y guardar: la foto aparece en la ficha y el cupo de la prenda no cambia.
+4. Forzar un fallo de subida (archivo inválido o error de red): se muestra el error, la variante no se guarda y la hoja queda con el nombre vacío y sin «Foto elegida».
+5. Cerrar la hoja y crear una variante sin foto: queda sin foto; no hereda la foto del intento fallido.
+6. Repetir la foto con cámara y con galería en una prenda, en un conjunto y en una nota: siguen funcionando como antes (su código de subida no cambió).
+
+**Hecho cuando:**
+- [x] El test de contrato nuevo arranca en rojo y queda en verde; `pytest` completo en verde y `node --check` sin errores.
+- [x] `createVariant` y `updateVariant` esperan la respuesta (`readResponse(await fetch(...))`), ninguna función de `api.js` pasa `fetch(` sin `await` a `readResponse`, y `sendPhoto`, `createSet` y `createNote` siguen igual (RF-26, RF-67).
+- [ ] En el Android real, una variante nueva con foto de cámara y otra con foto de galería se guardan sin error (RF-26, RF-67).
+- [ ] En el Android real, agregar o cambiar la foto de una variante existente se guarda y no altera el cupo de la prenda (RF-26, RF-29).
+- [ ] Si el alta o la edición falla, se muestra el error en español, no se guarda la variante ni el cambio, la hoja queda sin nombre ni foto elegida y la siguiente variante sin foto no hereda la anterior (RF-67).
+- [ ] Prendas, conjuntos y notas siguen subiendo fotos con cámara y de la galería sin cambios, y no se tocó el backend (RF-20, RF-21 de la 001; RF-30 de la 004).
+- [ ] La prueba manual del Android real de arriba quedó hecha; sin ella no se marcan los criterios de RF-26 ni de RF-67. **T19 no se marca como hecha hasta entonces.**
+
+> **Verificación local (10/12/2026):** el test de contrato nuevo arrancó en rojo (las dos funciones de variante) y quedó en verde; `pytest` **559** en verde (556 + 3) y `node --check` sin errores en `api.js`, `garment.js` y `ui.js`. En Chrome DevTools a 390 px (`emulate({viewport: "390x844x3,mobile,touch"})`) sobre una copia temporal de la base y `uploads/`: una variante nueva con foto simulada de galería se guardó con su foto (la prenda siguió con 1 foto), otra sin foto quedó con `photo: null`, editar una variante agregando foto la guardó, y con un archivo inválido el alta y la edición mostraron «el archivo no es una imagen», no guardaron nada y dejaron el nombre vacío, los dos inputs sin archivo y «Foto elegida» oculta; la variante siguiente sin foto no heredó nada. Prenda, conjunto y nota siguieron subiendo fotos (galería simulada): 2 fotos en la prenda, conjunto nuevo con 1 foto y nota nueva con 1 foto. Sin scroll horizontal (`scrollWidth = 390`); botones de la hoja de variante de 48 px. Las fotos de cámara y la prueba física siguen pendientes en el Android real (pasos 1 a 6 de arriba).
 
 ---
 
