@@ -642,7 +642,10 @@ function render() {
       ]),
       details,
       isSet
-        ? renderSetPieces(garment, { onChange: reload })
+        ? renderSetPieces(garment, {
+            onChange: reload,
+            brandType: data.brand.type,
+          })
         : showVariants
           ? variantsBlock(garment)
           : null,

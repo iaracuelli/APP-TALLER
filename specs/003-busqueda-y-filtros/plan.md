@@ -4,6 +4,8 @@
 > Sigue la arquitectura de las specs 001 y 002: Flask + SQLite + frontend sin frameworks ni build; la lógica vive en `backend/services/` como funciones puras y las rutas solo orquestan.
 >
 > **Cambios de campo (09/12/2026):** aprobados con `spec.md` y `docs/design.md`. Este plan agrega **T15 (vista de lista o miniaturas)** y **T16 (nuevo Inicio)**, más el impacto de **T13/T14** (variantes de terceros y talle «Único») en la búsqueda. T13/T14 se detallan en el plan y las tareas de la 001 para no duplicar el mismo componente.
+>
+> **Cambio de conjuntos (10/12/2026):** aprobado; la 003 **no agrega tareas ni cambia el snapshot**. RF-25, RF-26 y RF-30 (etiqueta «Conjunto», conjunto vacío o sin piezas propias visible y sin etiqueta de estado, y ausencia con un filtro de estado) se re-verifican en **T20** de la 001 (datos y `stock: null`) y en la regresión de **T22**. El selector de piezas de un conjunto usa el mismo snapshot filtrado por tipo de marca; ese ajuste es de interfaz y se hace en **T21**, sin endpoint nuevo.
 
 ## Arquitectura
 

@@ -28,8 +28,8 @@ import {
 let createContext = null;
 let pieceContext = null;
 
-async function loadAllPieces() {
-  const { results } = await loadHome();
+async function loadPieceOptions(brandType) {
+  const { results } = await loadHome({ brandTypes: [brandType] });
   return results.filter((item) => item.garment.kind === "prenda");
 }
 
@@ -60,10 +60,18 @@ function pieceChecks(items) {
 }
 
 export async function openSetCreate({ snapshot, folderId, onCreated }) {
-  createContext = { onCreated };
+  const brandType = snapshot.brand.type;
+  createContext = { onCreated, brandType };
   const form = document.getElementById("set-create-form");
   form.reset();
   clearError("set-create-error");
+
+  // «Crear sin piezas» solo existe en una marca de terceros (RF-39).
+  document.getElementById("set-create-empty").hidden = brandType !== "terceros";
+  document.getElementById("set-create-hint").textContent =
+    brandType === "terceros"
+      ? "Enlaza prendas de marcas de terceros. No lleva talles, stock ni variantes."
+      : "Enlaza prendas de marcas propias. No lleva talles, stock ni variantes.";
 
   const select = document.getElementById("set-create-folder");
   select.replaceChildren();
@@ -89,7 +97,7 @@ export async function openSetCreate({ snapshot, folderId, onCreated }) {
   document.getElementById("set-create-name").focus();
 
   try {
-    const items = await loadAllPieces();
+    const items = await loadPieceOptions(brandType);
     container.replaceChildren(...pieceChecks(items));
   } catch (error) {
     container.replaceChildren(
@@ -102,7 +110,7 @@ function photoCountLabel(count) {
   return `${count} ${count === 1 ? "foto elegida" : "fotos elegidas"}`;
 }
 
-export function renderSetPieces(garment, { onChange }) {
+export function renderSetPieces(garment, { onChange, brandType }) {
   const pieces = garment.pieces || [];
 
   const rows = pieces.map((piece) =>
@@ -145,7 +153,7 @@ export function renderSetPieces(garment, { onChange }) {
           {
             className: "add-inline",
             attrs: { type: "button" },
-            onClick: () => openPieceAdd(garment, { onChange }),
+            onClick: () => openPieceAdd(garment, { onChange, brandType }),
           },
           [icon("plus", 18), el("span", { text: "Pieza" })],
         ),
@@ -161,7 +169,7 @@ export function renderSetPieces(garment, { onChange }) {
           )
         : el("p", {
             className: "empty-inline",
-            text: "Este conjunto quedó vacío. Agregá una pieza para completarlo.",
+            text: "Este conjunto está vacío. Agregá una pieza para completarlo.",
           }),
     ],
   );
@@ -185,14 +193,15 @@ function confirmRemovePiece(garment, piece, onChange) {
   });
 }
 
-async function openPieceAdd(garment, { onChange }) {
+async function openPieceAdd(garment, { onChange, brandType }) {
   pieceContext = { garment, onChange };
   const form = document.getElementById("set-piece-form");
   form.reset();
   clearError("set-piece-error");
 
+  const typeLabel = brandType === "terceros" ? "marcas de terceros" : "marcas propias";
   document.getElementById("set-piece-context").textContent =
-    `Se agregará al conjunto «${garment.name}».`;
+    `Se agregará al conjunto «${garment.name}». Solo se ofrecen prendas de ${typeLabel}.`;
 
   const select = document.getElementById("set-piece-select");
   select.replaceChildren();
@@ -202,7 +211,7 @@ async function openPieceAdd(garment, { onChange }) {
   openSheet("set-piece-sheet");
 
   try {
-    const items = (await loadAllPieces()).filter(
+    const items = (await loadPieceOptions(brandType)).filter(
       (item) => !existing.has(item.garment.id),
     );
     for (const item of items) {
@@ -214,7 +223,7 @@ async function openPieceAdd(garment, { onChange }) {
     if (empty) {
       select.add(new Option("No hay prendas disponibles", ""));
       document.getElementById("set-piece-context").textContent =
-        "Todas las prendas ya forman parte de este conjunto.";
+        `No quedan prendas de ${typeLabel} para agregar a este conjunto.`;
     }
   } catch (error) {
     showError("set-piece-error", error.message);
@@ -302,51 +311,67 @@ for (const [buttonId, inputId, otherId] of [
   });
 }
 
+async function saveNewSet({ withPieces }) {
+  const form = document.getElementById("set-create-form");
+  const button = form.querySelector('button[type="submit"]');
+  const emptyButton = document.getElementById("set-create-empty");
+  const pieceIds = withPieces
+    ? [...form.querySelectorAll('input[name="piece"]:checked')].map((input) =>
+        Number(input.value),
+      )
+    : [];
+  const files = [
+    ...document.getElementById("set-create-photos-camera").files,
+    ...document.getElementById("set-create-photos-gallery").files,
+  ];
+
+  if (pieceIds.length === 0 && createContext?.brandType === "propia") {
+    showError(
+      "set-create-error",
+      "Un conjunto de una marca propia necesita al menos una pieza propia.",
+    );
+    return;
+  }
+  if (files.length > 5) {
+    showError("set-create-error", "El máximo es cinco.");
+    return;
+  }
+
+  clearError("set-create-error");
+  setBusy(button, true);
+  setBusy(emptyButton, true);
+  try {
+    const { set } = await createSet({
+      name: document.getElementById("set-create-name").value,
+      folderId: Number(document.getElementById("set-create-folder").value),
+      description: document.getElementById("set-create-description").value,
+      pieceIds,
+      files,
+    });
+    invalidateAll();
+    closeDialog("set-create-sheet");
+    form.reset();
+    toast("Conjunto creado.");
+    if (createContext?.onCreated) {
+      await createContext.onCreated(set);
+    }
+  } catch (error) {
+    showError("set-create-error", error.message);
+  } finally {
+    setBusy(button, false);
+    setBusy(emptyButton, false);
+  }
+}
+
+document
+  .getElementById("set-create-empty")
+  .addEventListener("click", () => saveNewSet({ withPieces: false }));
+
 document
   .getElementById("set-create-form")
   .addEventListener("submit", async (event) => {
     event.preventDefault();
-    const form = event.currentTarget;
-    const button = form.querySelector('button[type="submit"]');
-    const pieceIds = [
-      ...form.querySelectorAll('input[name="piece"]:checked'),
-    ].map((input) => Number(input.value));
-    const files = [
-      ...document.getElementById("set-create-photos-camera").files,
-      ...document.getElementById("set-create-photos-gallery").files,
-    ];
-
-    if (pieceIds.length === 0) {
-      showError("set-create-error", "Agregá al menos una pieza.");
-      return;
-    }
-    if (files.length > 5) {
-      showError("set-create-error", "El máximo es cinco.");
-      return;
-    }
-
-    clearError("set-create-error");
-    setBusy(button, true);
-    try {
-      const { set } = await createSet({
-        name: document.getElementById("set-create-name").value,
-        folderId: Number(document.getElementById("set-create-folder").value),
-        description: document.getElementById("set-create-description").value,
-        pieceIds,
-        files,
-      });
-      invalidateAll();
-      closeDialog("set-create-sheet");
-      form.reset();
-      toast("Conjunto creado.");
-      if (createContext?.onCreated) {
-        await createContext.onCreated(set);
-      }
-    } catch (error) {
-      showError("set-create-error", error.message);
-    } finally {
-      setBusy(button, false);
-    }
+    await saveNewSet({ withPieces: true });
   });
 
 document

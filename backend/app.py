@@ -286,16 +286,19 @@ def _garment_path(garment: Garment) -> list[str]:
     return tree.path_labels(folder.id, _folder_map(folders), brands)
 
 
-def _piece_json(garment: Garment, photo=None) -> dict:
+def _piece_json(garment: Garment, photo=None, brand_type=None) -> dict:
     piece = _garment_summary(garment)
     piece["archived"] = garment.archived
+    piece["brand_type"] = (
+        brand_type if brand_type is not None else _garment_brand_type(garment)
+    )
     piece["photo"] = _photo_json(photo) if photo is not None else None
     piece["path"] = _garment_path(garment)
     return piece
 
 
 def _set_pieces_json(set_id) -> list[dict]:
-    """Piezas de un conjunto en su orden, con foto y ruta."""
+    """Piezas de un conjunto en su orden, con foto, ruta y tipo de marca."""
     links = (
         SetPiece.query.filter_by(conjunto_id=set_id)
         .order_by(SetPiece.position, SetPiece.id)
@@ -309,8 +312,15 @@ def _set_pieces_json(set_id) -> list[dict]:
         for garment in Garment.query.filter(Garment.id.in_(piece_ids)).all()
     }
     photos_ = _first_garment_photo_map(piece_ids)
+    brand_types = _brand_types_for_folders(
+        {garment.folder_id for garment in garments.values()}
+    )
     return [
-        _piece_json(garments[piece_id], photos_.get(piece_id))
+        _piece_json(
+            garments[piece_id],
+            photos_.get(piece_id),
+            brand_types.get(garments[piece_id].folder_id),
+        )
         for piece_id in piece_ids
         if piece_id in garments
     ]
@@ -1438,8 +1448,11 @@ def create_app(config=None):
         folder_id = _request_int("folder_id")
         if folder_id is None:
             return _error_response(errors.GARMENT_FOLDER_REQUIRED)
-        if db.session.get(Folder, folder_id) is None:
+        folder = db.session.get(Folder, folder_id)
+        if folder is None:
             return _error_response(errors.FOLDER_NOT_FOUND)
+        target_brand = db.session.get(Brand, folder.brand_id)
+        brand_type = target_brand.type if target_brand is not None else None
 
         result = names.validate(_field_value("name"))
         if isinstance(result, errors.Error):
@@ -1447,8 +1460,6 @@ def create_app(config=None):
         name, key = result
 
         piece_ids = _request_piece_ids()
-        if not piece_ids:
-            return _error_response(errors.SET_PIECE_REQUIRED)
         if len(set(piece_ids)) != len(piece_ids):
             return _error_response(errors.SET_PIECE_DUPLICATE)
 
@@ -1461,17 +1472,28 @@ def create_app(config=None):
             for garment in Garment.query.filter(Garment.id.in_(piece_ids)).all()
         }
         pieces = []
+        piece_types = []
         for piece_id in piece_ids:
             pieza = pieces_by_id.get(piece_id)
             if pieza is None:
                 return _error_response(errors.GARMENT_NOT_FOUND)
+            pieza_type = _garment_brand_type(pieza)
             link_error = sets.can_link(
-                {"kind": "conjunto", "archived": False},
-                {"kind": pieza.kind, "archived": pieza.archived},
+                {"kind": "conjunto", "archived": False, "brand_type": brand_type},
+                {
+                    "kind": pieza.kind,
+                    "archived": pieza.archived,
+                    "brand_type": pieza_type,
+                },
             )
             if link_error is not None:
                 return _error_response(link_error)
             pieces.append(pieza)
+            piece_types.append(pieza_type)
+
+        create_error = sets.create_error(brand_type, piece_types)
+        if create_error is not None:
+            return _error_response(create_error)
 
         stored = []
         try:
@@ -1689,25 +1711,43 @@ def create_app(config=None):
             return _error_response(errors.FOLDER_NOT_FOUND)
         target_brand = db.session.get(Brand, target_folder.brand_id)
 
-        if garment.kind == "prenda":
-            source_type = _garment_brand_type(garment)
-            stored_variants = len(_garment_variants(garment.id))
-            move_error = None
-            if source_type == "propia" and target_brand.type != "propia":
-                move_error = stock.move_to_third_party_error(
-                    garment.kind,
-                    _stock_total_for_garment(garment.id),
-                    stored_variants > 0,
+        source_type = _garment_brand_type(garment)
+        target_type = target_brand.type
+        if source_type != target_type:
+            if garment.kind == "conjunto":
+                piece_count = SetPiece.query.filter_by(
+                    conjunto_id=garment.id
+                ).count()
+                move_error = sets.move_error(
+                    "conjunto", piece_count, False, source_type, target_type
                 )
-            elif source_type != "propia" and target_brand.type == "propia":
-                move_error = stock.move_from_third_party_error(
-                    garment.kind,
-                    stored_variants,
-                    target_brand.type,
-                    _stock_has_rows_for_garment(garment.id),
+            else:
+                is_piece = (
+                    SetPiece.query.filter_by(pieza_id=garment.id).first() is not None
+                )
+                move_error = sets.move_error(
+                    "prenda", 0, is_piece, source_type, target_type
                 )
             if move_error is not None:
                 return _error_response(move_error)
+
+            if garment.kind == "prenda":
+                stored_variants = len(_garment_variants(garment.id))
+                if source_type == "propia":
+                    move_error = stock.move_to_third_party_error(
+                        garment.kind,
+                        _stock_total_for_garment(garment.id),
+                        stored_variants > 0,
+                    )
+                else:
+                    move_error = stock.move_from_third_party_error(
+                        garment.kind,
+                        stored_variants,
+                        target_type,
+                        _stock_has_rows_for_garment(garment.id),
+                    )
+                if move_error is not None:
+                    return _error_response(move_error)
 
         name, key = garment.name, garment.name_key
         if "name" in payload:
@@ -2015,9 +2055,15 @@ def create_app(config=None):
         if pieza is None:
             return _error_response(errors.GARMENT_NOT_FOUND)
 
+        conjunto_type = _garment_brand_type(conjunto)
+        pieza_type = _garment_brand_type(pieza)
         link_error = sets.can_link(
-            {"kind": conjunto.kind, "archived": conjunto.archived},
-            {"kind": pieza.kind, "archived": pieza.archived},
+            {
+                "kind": conjunto.kind,
+                "archived": conjunto.archived,
+                "brand_type": conjunto_type,
+            },
+            {"kind": pieza.kind, "archived": pieza.archived, "brand_type": pieza_type},
         )
         if link_error is not None:
             return _error_response(link_error)
@@ -2047,7 +2093,7 @@ def create_app(config=None):
             db.session.rollback()
             return _error_response(errors.SET_PIECE_DUPLICATE)
         photo = _first_garment_photo_map([pieza.id]).get(pieza.id)
-        return jsonify({"piece": _piece_json(pieza, photo)}), 201
+        return jsonify({"piece": _piece_json(pieza, photo, pieza_type)}), 201
 
     @app.delete("/api/sets/<int:set_id>/pieces/<int:garment_id>")
     def remove_set_piece(set_id, garment_id):

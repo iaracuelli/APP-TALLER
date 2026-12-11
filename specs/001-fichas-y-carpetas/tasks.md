@@ -1,6 +1,6 @@
 # Tareas 001 · Fichas de prendas y carpetas
 
-> 20 tareas (T0 a T19): T0 a T18 implementadas, incluidas las cinco de los cambios de campo del 09/12/2026 (T14 a T18), aprobados el 10/12/2026; **T19 quedó verificada en local y pendiente de la prueba en Android** (corrección de campo del 10/12/2026). Se hicieron en orden: cada una dejó `pytest` en verde y la app usable.
+> 23 tareas (T0 a T22): T0 a T18 implementadas, incluidas las cinco de los cambios de campo del 09/12/2026 (T14 a T18), aprobados el 10/12/2026; **T19 quedó verificada en local y pendiente de la prueba en Android** (corrección de campo del 10/12/2026). **T20, T21 y T22 implementadas y verificadas en local**; T22 cierra el cambio de conjuntos aprobado por QA el 10/12/2026. Se hicieron en orden: cada una dejó `pytest` en verde y la app usable.
 > **Ninguna tarea se da por hecha con `pytest` en rojo.** La última de las originales (T9, rendimiento) es la recortable si hay que reducir alcance: las nueve anteriores funcionan sin ella. De las nuevas, T18 es la de integración; T15 y T16 se detallan en `specs/003-busqueda-y-filtros/tasks.md` para no duplicar el mismo componente.
 
 ---
@@ -444,6 +444,100 @@ En todos los casos, ningún botón abre la opción del otro y los avisos de erro
 - [ ] La prueba manual del Android real de arriba quedó hecha; sin ella no se marcan los criterios de RF-26 ni de RF-67. **T19 no se marca como hecha hasta entonces.**
 
 > **Verificación local (10/12/2026):** el test de contrato nuevo arrancó en rojo (las dos funciones de variante) y quedó en verde; `pytest` **559** en verde (556 + 3) y `node --check` sin errores en `api.js`, `garment.js` y `ui.js`. En Chrome DevTools a 390 px (`emulate({viewport: "390x844x3,mobile,touch"})`) sobre una copia temporal de la base y `uploads/`: una variante nueva con foto simulada de galería se guardó con su foto (la prenda siguió con 1 foto), otra sin foto quedó con `photo: null`, editar una variante agregando foto la guardó, y con un archivo inválido el alta y la edición mostraron «el archivo no es una imagen», no guardaron nada y dejaron el nombre vacío, los dos inputs sin archivo y «Foto elegida» oculta; la variante siguiente sin foto no heredó nada. Prenda, conjunto y nota siguieron subiendo fotos (galería simulada): 2 fotos en la prenda, conjunto nuevo con 1 foto y nota nueva con 1 foto. Sin scroll horizontal (`scrollWidth = 390`); botones de la hoja de variante de 48 px. Las fotos de cámara y la prueba física siguen pendientes en el Android real (pasos 1 a 6 de arriba).
+
+---
+
+## T20 · Reglas de conjuntos en backend ✅
+
+**Objetivo:** que las reglas de los conjuntos vivan en `sets.py` y la API las haga cumplir: creación condicional (en una marca propia, al menos una pieza propia; en una de terceros, sin piezas o con piezas de terceros), agregar y quitar piezas solo del mismo tipo de marca, conjuntos mixtos heredados que se conservan y solo se pueden depurar, un conjunto que se queda vacío sin bloquearse y movimientos entre tipos rechazados con los mensajes exactos. Sin frontend, sin tablas ni columnas nuevas y sin tocar el stock: un conjunto sigue sin filas propias en `stock`.
+
+**RF:** RF-34, RF-37, RF-39, RF-40, RF-41, RF-46, RF-48, RF-68 y RF-69 de la 001; re-verifica RF-31 de la 002. RNF-4 (mensajes en español).
+
+**Archivos:** `backend/services/sets.py` (funciones puras nuevas: error de creación por tipo de marca, error de pieza de otro tipo, definición única de mixto, error de movimiento de conjunto y de prenda que es pieza; `can_link` recibe los tipos de marca), `backend/services/errors.py` (mensaje exacto de `SET_PIECE_REQUIRED` y códigos nuevos `SET_PIECE_OTHER_TYPE`, `SET_MOVE_PIECES` y `GARMENT_MOVE_PIECE`), `backend/app.py` (`POST /api/sets`, `POST /api/sets/<id>/pieces`, `PATCH /api/garments/<id>` en el movimiento y `_piece_json` con `brand_type`), `backend/tests/test_sets.py`, `backend/tests/test_sets_api.py`, `backend/tests/test_garments_api.py` y `backend/tests/test_stock_api.py` (o `test_stock.py`) para el conjunto sin total. No se toca el frontend.
+
+**Tests primero:**
+- En `test_sets.py` (puro, sin base): la creación en propia sin pieza propia devuelve `SET_PIECE_REQUIRED` y con al menos una propia, `None`; en terceros sin piezas devuelve `None` y con una propia, `SET_PIECE_OTHER_TYPE`; agregar una pieza de otro tipo devuelve `SET_PIECE_OTHER_TYPE` y una del mismo tipo, `None`; el conjunto se reconoce como mixto cuando tiene piezas de los dos tipos y deja de serlo cuando todas son del mismo tipo, incluso si ese tipo no es el de su marca; el movimiento devuelve `SET_MOVE_PIECES` para un conjunto con piezas y `None` para uno vacío, y `GARMENT_MOVE_PIECE` para una prenda que es pieza, comparando los mensajes exactos.
+- En `test_sets_api.py`: en una marca propia, `POST /api/sets` sin piezas responde 400 `SET_PIECE_REQUIRED` con «Un conjunto de una marca propia necesita al menos una pieza propia.» y con una pieza propia responde 201; con una pieza de terceros responde 400 `SET_PIECE_OTHER_TYPE`. En una marca de terceros, sin piezas responde 201 con `pieces: []` y la ficha se abre válida, y con piezas de terceros también; con una pieza propia responde `SET_PIECE_OTHER_TYPE`. `POST /api/sets/<id>/pieces` acepta una pieza del mismo tipo y rechaza la del otro tipo en los dos sentidos. Un conjunto mixto sembrado directo en la base (una fila de `SetPiece` a una pieza del otro tipo, sin pasar por la API) se abre con sus dos piezas —cada una con su `brand_type`—, rechaza agregar otra del otro tipo y permite quitar las que tiene sin borrar la prenda; un conjunto propio al que solo le quedan piezas de terceros y uno de terceros con solo piezas propias se conservan visibles y editables; si se quitan todas, el conjunto sigue con `pieces: []` y su aviso. Editar nombre, descripción o fotos con `PATCH` no cambia las piezas.
+- En `test_garments_api.py`: mover a una marca de otro tipo un conjunto con piezas responde 400 `SET_MOVE_PIECES` con «No se puede mover un conjunto con piezas a una marca de otro tipo.» y no borra ni cambia nada; un conjunto vacío sí se mueve y queda en el destino; mover a una marca de otro tipo una prenda que es pieza de uno o más conjuntos responde 400 `GARMENT_MOVE_PIECE` con «No se puede mover una prenda que es pieza de un conjunto a una marca de otro tipo.» aunque no tenga stock, y después de quitarla de todos sus conjuntos se aplican las reglas de stock de la 002. Se reemplaza `test_set_can_move_to_a_third_party_brand_even_with_piece_stock`, que hoy espera que el movimiento se permita, por el caso nuevo; los movimientos dentro del mismo tipo conservan piezas, ficha y fotos, y los casos de T13/002 RF-31 siguen intactos.
+- En `test_stock_api.py` (o `test_stock.py`): un conjunto propio con solo piezas de terceros no muestra total ni estado (`stock: null`), uno de terceros vacío tampoco, y un conjunto propio con al menos una pieza propia sigue mostrando el mínimo de sus piezas propias. No se agrega ninguna fila a `stock` ni se cambia `set_total`.
+- `pytest` completo en verde. Los tests de T7 que hoy arman un conjunto propio con piezas de terceros se actualizan para sembrar el mixto directo en la base, sin dejar de comprobar que no se borra nada.
+
+**Hecho cuando:**
+- [x] `pytest` completo en verde y ningún test viejo quedó tapando las reglas nuevas.
+- [x] En una marca propia no se crea un conjunto sin una pieza propia y el rechazo usa el mensaje exacto; con una pieza propia se crea. En una marca de terceros se crea sin piezas o con piezas de terceros, y su ficha vacía se abre válida (RF-37, RF-39, RF-48).
+- [x] Agregar piezas solo acepta el mismo tipo de marca que el conjunto, en los dos sentidos; quitar siempre se permite y no borra la prenda (RF-40, RF-41, RF-69).
+- [x] Un conjunto mixto sembrado en la base se abre como está, no acepta piezas del otro tipo, sí permite quitarlas y deja de ser mixto cuando todas son del mismo tipo; si queda vacío, avisa y no se borra (RF-68).
+- [x] Mover a una marca de otro tipo un conjunto con piezas o una prenda que es pieza se rechaza con los mensajes exactos y sin borrar nada; un conjunto vacío sí se mueve y el movimiento dentro del mismo tipo conserva todo (RF-34).
+- [x] Editar nombre, descripción o fotos de un conjunto no toca sus piezas, y un conjunto vacío no se bloquea (RF-46, RF-48).
+- [x] No se agregó ninguna fila a `stock` ni se tocó el total calculado; un conjunto sin piezas propias o con solo piezas de terceros no muestra total ni estado (RF-68; 002 RF-3, RF-4).
+- [x] Los textos de los errores están en español y se muestran tal cual los devuelve la API (RNF-4).
+
+> **Verificación local (10/12/2026):** `pytest` **578** en verde (559 de la línea base + 19 tests nuevos o reemplazados). `sets.py` incorpora `create_error`, `piece_type_error`, `is_mixed` y `move_error`; `can_link` recibe los tipos de marca. `POST /api/sets` distingue propia (exige una pieza propia) de terceros (permite vacío) y `POST /api/sets/<id>/pieces` rechaza el otro tipo con `SET_PIECE_OTHER_TYPE`. Los mixtos heredados se sembraron directo en `SetPiece` (también los dos residuos) y se comprobó que se abren con `brand_type` por pieza, se pueden depurar y no se borran. `PATCH /api/garments/<id>` evalúa primero conjuntos (`SET_MOVE_PIECES`, `GARMENT_MOVE_PIECE`) y después las reglas de stock de 002 RF-31; un conjunto vacío se mueve entre tipos. El test de T18 del corpus mixto se ajustó a la prioridad nueva y conserva `THIRD_PARTY_VARIANTS` después de quitar la prenda de sus conjuntos. No se tocó el frontend, ni el modelo, ni las filas de `stock`.
+
+---
+
+## T21 · Interfaz de conjuntos ✅
+
+**Objetivo:** que la hoja de alta y el detalle de un conjunto sigan las reglas nuevas en el celular: «Crear sin piezas» solo en marcas de terceros, selector filtrado al mismo tipo de marca, validación con el mensaje exacto en una marca propia, agregar y quitar piezas desde el detalle, conjunto mixto heredado visible y depurable, conjunto vacío con su aviso y la acción correcta, y la etiqueta «Conjunto» sin stock en Inicio y en la búsqueda. Solo frontend.
+
+**RF:** RF-37, RF-39, RF-40, RF-41, RF-45, RF-46, RF-48, RF-68 y RF-69 de la 001; RNF-1 y RNF-4. No cambia el backend.
+
+**Archivos:** `frontend/js/views/sets.js` (hoja de alta: «Crear sin piezas» solo en terceros, selector del mismo tipo y validación al guardar; detalle: agregar y quitar piezas, mixto heredado y vacío), `frontend/js/views/garment.js` (si el detalle del conjunto se dibuja ahí, incluida la etiqueta «Conjunto» y el aviso de vacío), `frontend/js/api.js` o `frontend/js/data.js` (solo si el selector necesita pedir las piezas candidatas por tipo, sin rutas nuevas), `frontend/index.html` (botones y avisos de la hoja y del detalle), `frontend/css/styles.css` (solo lo necesario para los botones y el aviso, sin tocar colores, tipografía ni medidas), `MEMORY.md`. Sin cambios en `backend/`.
+
+**Tests primero:** no aplica pytest (es interfaz). Antes de tocar el código, escribir el guion manual y comprobar en la implementación actual qué falta:
+1. Alta en marca propia: no hay «Crear sin piezas»; guardar sin piezas muestra «Un conjunto de una marca propia necesita al menos una pieza propia.» y no crea nada; con una pieza propia se crea.
+2. Alta en marca de terceros: está «Crear sin piezas»; guardar sin piezas crea el conjunto vacío y su detalle muestra el aviso; el selector solo ofrece piezas de marcas de terceros.
+3. Alta en marca propia: el selector solo ofrece piezas de marcas propias y no ofrece conjuntos.
+4. Detalle con piezas: «Agregar pieza» ofrece solo del mismo tipo, agrega sin copiar ni borrar y «Quitar» quita sin borrar la prenda.
+5. Detalle mixto heredado (sembrado en la base): se ven las piezas de los dos tipos, se pueden quitar, no se ofrece agregar del otro tipo y el conjunto se conserva.
+6. Detalle vacío: aviso de conjunto vacío, la acción de agregar es del tipo correcto y el conjunto no se borra solo.
+7. Inicio y búsqueda: un conjunto vacío de terceros se ve como «Conjunto» sin etiqueta de stock; con un filtro de estado no aparece.
+8. A 390 px: sin scroll horizontal, botones de al menos 44 px, textos en español y foco visible.
+
+**Prueba manual (390 px y `node --check`):** después de los cambios, recorrer los ocho casos con el guion de arriba y `emulate({viewport: "390x844x3,mobile,touch"})`; comprobar en la hoja y en el detalle que el selector no ofrece el otro tipo ni conjuntos, que el mensaje de propia es el exacto, que el mixto solo permite quitar y que el vacío conserva su aviso y su acción. Pasar `node --check` sobre `sets.js`, `garment.js` y los módulos tocados antes de abrir el navegador.
+
+**Hecho cuando:**
+- [x] En una marca propia la hoja no ofrece «Crear sin piezas» y al guardar sin piezas se ve el mensaje exacto, sin crear el conjunto; con una pieza propia se crea.
+- [x] En una marca de terceros la hoja ofrece «Crear sin piezas», el conjunto vacío se crea y su ficha es válida con el aviso.
+- [x] El selector de piezas, en el alta y en el detalle, ofrece solo prendas del mismo tipo de marca que el conjunto, nunca conjuntos, y no deja agregar una del otro tipo.
+- [x] El detalle muestra las piezas con su foto, permite agregar y quitar sin borrar ni copiar prendas, y editar nombre, descripción o fotos no toca las piezas (RF-45, RF-46, RF-69).
+- [x] Un conjunto mixto heredado se abre con sus dos tipos, permite quitar y no agregar del otro tipo; si queda con solo piezas del otro tipo que su marca, sigue visible y sin total ni estado; si queda vacío, avisa y no se borra (RF-68, RF-48).
+- [x] En Inicio y en la búsqueda el conjunto se ve con la etiqueta «Conjunto» y sin etiqueta de stock cuando no tiene stock calculado, y con un filtro de estado no aparece.
+- [x] A 390 px no hay scroll horizontal, los botones miden al menos 44 px, los textos están en español y el foco visible se ve; `node --check` pasa sin errores.
+- [x] No se tocó el backend ni se agregaron rutas, tablas o dependencias.
+
+> **Verificación local (10/12/2026):** `pytest` **578** en verde (sin cambios de backend) y `node --check` sin errores en `sets.js` y `garment.js`. Los candidatos del selector salen de `GET /api/search?brand_type=…` (la opción que ya existía; sin ruta nueva) y se filtran a `kind = prenda`, que ya excluye conjuntos y archivadas; en el detalle se descartan las piezas enlazadas. Hoja de alta en propia: sin «Crear sin piezas», solo piezas propias y, al guardar vacío, el mensaje exacto «Un conjunto de una marca propia necesita al menos una pieza propia.» con la hoja abierta y el total de conjuntos sin cambiar; con «Blusa P» se creó y la ficha mostró la pieza. En terceros: «Crear sin piezas» (358×48 px), solo «Falda T» y «Vestido T» en el selector, conjunto vacío creado con el aviso y `stock: null`; agregar «Falda T» la enlazó sin copiarla ni borrarla y quitarla devolvió el aviso sin borrar la prenda. Conjunto mixto sembrado en la base: abre con las dos piezas (`brand_type` propia y terceros), «Agregar pieza» ofrece solo el mismo tipo y excluye la ya enlazada, y quitar deja el residuo visible y sin total/estado. Un conjunto propio con solo piezas de terceros siguió visible y su selector ofreció solo prendas propias. Editar nombre y descripción conservó la pieza; subir una foto la conservó. Inicio y búsqueda: «Conjunto vacío prueba» apareció como «Conjunto» sin estado, con `stock: null`, y no apareció con `state=sin_stock`. A 390 px (`emulate({viewport: "390x844x3,mobile,touch"})`) `scrollWidth = 390` en hoja y ficha, 11 botones de la ficha con alto ≥44 px y foco visible de 2 px en «Crear sin piezas». No se cambiaron colores, tipografía ni medidas; el backend no se tocó.
+
+---
+
+## T22 · `docs/design.md` y verificación final de los conjuntos ✅
+
+**Objetivo:** comprobar que la sección «Conjuntos: alta y detalle» de `docs/design.md` se cumple tal como está escrita y corregir solo los desvíos de implementación, sin cambiar colores, tipografía ni medidas, y sin perder lo que ya funcionaba en stock, búsqueda e Inicio.
+
+**RF:** RNF-1 y RNF-4 de la 001; re-verifica RF-34, RF-37, RF-39, RF-40, RF-41, RF-45, RF-46, RF-48, RF-68 y RF-69 de la 001, RF-3, RF-4 y RF-31 de la 002, y RF-25, RF-26 y RF-30 de la 003.
+
+**Archivos:** `docs/design.md` solo si la revisión encuentra una diferencia entre la guía aprobada y la implementación; `frontend/js/views/sets.js`, `garment.js`, `home.js`, `frontend/css/styles.css` e `index.html` solo para corregir un desvío comprobado; `backend/app.py` o los tests solo si la regresión encuentra un fallo; `MEMORY.md`. Sin funciones nuevas ni cambios de modelo.
+
+**Tests primero:** no aplica pytest nuevo. Antes de mirar la interfaz, escribir el guion de revisión con estos casos:
+1. Hoja de alta en propia y en terceros: «Crear sin piezas», selector filtrado, mensaje exacto y estado después de guardar.
+2. Detalle: piezas con foto, agregar y quitar, editar sin tocar piezas.
+3. Conjunto vacío y conjunto mixto heredado: aviso, acción correcta, piezas de ambos tipos, quitar y no agregar del otro tipo.
+4. Inicio y búsqueda: «Conjunto» sin stock, ausencia con filtro de estado, últimas 4.
+5. Estados vacíos que ya existen (sin marcas, sin prendas, ningún resultado) y los mensajes en español.
+6. 390 px: sin scroll horizontal, botones de 44 px, foco de 2 px y etiquetas con texto además del color.
+7. Accesibilidad: botones reales, `aria-label` en los de solo ícono y campos con su `label`.
+8. Regresión: stock de una prenda propia, búsqueda con filtros e Inicio sin búsqueda siguen igual.
+
+**Hecho cuando:**
+- [x] La sección «Conjuntos: alta y detalle» de `docs/design.md` coincide con la implementación; si hubo un desvío, se corrigió el código o la guía, no las dos a medias.
+- [x] Los ocho casos del guion se ven completos a 390 px (`emulate({viewport: "390x844x3,mobile,touch"})`), sin scroll horizontal y con botones de al menos 44 px.
+- [x] Los mensajes de creación y de movimiento son los de la spec, en español, y los estados vacíos distinguen conjunto vacío, mixto heredado y piezas del mismo tipo.
+- [x] La etiqueta «Conjunto» y la ausencia de stock se ven igual en Inicio, búsqueda, carpetas y últimas 4.
+- [x] No se cambiaron colores, tipografía, radios ni medidas; cualquier cambio de medida quedó justificado.
+- [x] `pytest` completo en verde, incluida la regresión de stock (conjunto sin total), búsqueda e Inicio.
+- [x] `MEMORY.md` actualizado con el estado del cambio de conjuntos y lo aprendido.
+
+> **Verificación de T22 (10/12/2026):** `pytest` **578** en verde, sin tocar backend, tests, CSS ni JS. La revisión de `docs/design.md` contra la implementación no encontró desvíos: la hoja de alta muestra «Crear sin piezas» solo en terceros, el selector pide `GET /api/search?brand_type=…` y filtra `kind = prenda`, el mensaje exacto de propia es «Un conjunto de una marca propia necesita al menos una pieza propia.», el detalle agrega/quita piezas sin copiarlas ni borrarlas, el mixto heredado muestra sus dos tipos y solo permite quitar, el vacío conserva su aviso y su acción, y Inicio/búsqueda/carpetas muestran «Conjunto» sin stock. Guion a 390 px con Chrome DevTools (`emulate({viewport: "390x844x3,mobile,touch"})`) sobre una base temporal con marca propia y de terceros, prendas con y sin stock, conjuntos con pieza, vacíos, mixto y residuo: (1) alta propia sin «Crear sin piezas», selector con solo «Blusa P» y, al guardar vacío, el mensaje exacto con la hoja abierta; con una pieza se creó y navegó a la ficha; (2) alta en terceros con «Crear sin piezas» (48 px), selector solo con «Falda T» y «Vestido T», conjunto vacío creado y ficha válida con el aviso; (3) detalle con pieza, foto, ruta y «Quitar», sin talles, variantes ni tabla de stock; editar nombre y descripción conservó la pieza; (4) conjunto propio vacío con aviso y sin stock; mixto con «Blusa P» y «Falda T», quitar en ambas y agregar solo propias; residuo propio con «Falda T» visible, sin total/estado y con agregar solo propias; (5) Inicio con las últimas 4, «Conjunto vacío» de terceros con solo «Conjunto»; búsqueda «Conjunto» con 6 resultados y etiquetas correctas; estado «Sin stock» → «Ningún resultado»; talle 90 → los conjuntos quedan excluidos; (6) estados vacíos «Todavía no hay marcas», «Todavía no hay prendas» + «Ir a Marcas» y «Ningún resultado»; (7) `scrollWidth = 390` en Inicio, carpetas, fichas, hojas y estados vacíos; botones de 44/48 px, foco visible de 2 px de acento, etiquetas con texto, barra inferior con Marcas activa en la ficha y oculta en hojas, y consola limpia (solo favicon); (8) regresión: stock de una prenda propia (90/95, total 7 y edición de una celda), búsqueda con texto y filtros, e Inicio sin búsqueda siguen igual. Los mensajes de movimiento se mantienen cubiertos por los tests de T20; la interfaz no ofrece mover una prenda a otra marca. No hubo cambios de colores, tipografía, radios ni medidas.
 
 ---
 

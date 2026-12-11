@@ -5,6 +5,8 @@
 > **Cambios de campo (09/12/2026):** aprobados con `spec.md` y `docs/design.md`. Este plan agrega las tareas **T13, T14, T17 y T18**; **T15 y T16** (vista de lista o miniaturas y nuevo Inicio) se documentan en el plan de la 003 para no duplicar el mismo componente, y sus tareas viven en `specs/003-busqueda-y-filtros/tasks.md`.
 >
 > **Corrección de campo (10/12/2026):** agrega la tarea **T19**, solo de frontend, por el fallo de la foto de variante en el Android real (ver «Corrección de campo (10/12/2026): T19»). No toca backend, modelo de datos, compresión ni cupo de fotos.
+>
+> **Cambio de conjuntos aprobado (10/12/2026):** agrega las tareas **T20, T21 y T22** (backend, interfaz y verificación final) para las reglas de conjuntos aprobadas por QA. No agrega tablas ni columnas, no migra datos y no cambia el stock: el conjunto sigue sin filas propias en `stock` (ver «Cambio de conjuntos aprobado (10/12/2026): T20 a T22»).
 
 ## Arquitectura
 
@@ -212,6 +214,83 @@ Solo frontend: no hay ruta nueva, ni tabla, ni migración, ni cambio en la compr
   1. `frontend/js/api.js`: agregar `await` a las dos llamadas que hoy pasan la promesa (`createVariant` y `updateVariant`, en la rama que manda `FormData`). No cambian rutas, cuerpos, cabeceras ni compresión.
   2. `frontend/js/views/garment.js`: cuando falla el `submit` de `variant-create` o de `variant-edit`, además de mostrar el error, limpiar el formulario completo: los dos inputs del selector de foto (`value = ""`, y el selector ya limpia el otro al cambiar) y la etiqueta «Foto elegida» de `bindPhotoPicker`. Hoy `form.reset()` solo corre en el camino feliz. Si conviene, el reset se centraliza en `frontend/js/ui.js` junto a `bindPhotoPicker`/`pickedPhoto` para no duplicar la limpieza en las dos hojas; no se agrega texto nuevo a la interfaz.
 - **Verificación:** test de contrato nuevo en `backend/tests/test_frontend_variant_photo_api.py` que lee `frontend/js/api.js` (no toca backend) y exige que `createVariant` y `updateVariant` usen `readResponse(await fetch(...))` —o, visto al revés, que no exista el patrón `readResponse(fetch(`— y que `sendPhoto`, `createSet` y `createNote` sigan esperando la respuesta. Se escribe antes del arreglo y arranca en rojo. La limpieza del formulario y los dos tipos de foto se prueban a mano en el Android real con los pasos de T19; `node --check` sobre `api.js`, `garment.js` y `ui.js`, y `pytest` completo en verde.
+
+## Cambio de conjuntos aprobado (10/12/2026): T20 a T22
+
+Ninguna tabla ni columna nueva, ninguna migración y ningún cambio en el stock: un conjunto nunca tiene filas propias en `stock` y su total calculado sigue saliendo de `_set_totals` (mínimo de las piezas propias). El cambio es de reglas en `sets.py`, de orquestación en `app.py` y de interfaz en `sets.js`/`garment.js`. Las tareas están en `tasks.md`: **T20** (backend), **T21** (interfaz) y **T22** (guía y verificación final).
+
+### Reglas de creación (`POST /api/sets`)
+
+El tipo de marca del conjunto se toma de la marca de la carpeta destino, la misma fuente de verdad que usa el resto de la app (`_garment_brand_type`). El orden de validación es: nombre y carpeta como hoy; ids duplicados; `can_link` (un conjunto no es pieza, una pieza archivada no se enlaza); tipo de marca de cada pieza; y, al final, el mínimo de una pieza propia.
+
+| Marca del conjunto | Piezas del pedido | Resultado |
+| --- | --- | --- |
+| Propia | Ninguna | 400 `SET_PIECE_REQUIRED` con «Un conjunto de una marca propia necesita al menos una pieza propia.» |
+| Propia | Una o más, todas propias | 201; se guarda con sus piezas |
+| Propia | Alguna de marca de terceros | 400 `SET_PIECE_OTHER_TYPE` («Un conjunto solo admite piezas de marcas del mismo tipo que su marca.»); no se guarda nada |
+| Terceros | Ninguna | 201 con `pieces: []`; la ficha vacía es válida (RF-37, RF-48) |
+| Terceros | Una o más, todas de terceros | 201 |
+| Terceros | Alguna de marca propia | 400 `SET_PIECE_OTHER_TYPE` |
+
+El mensaje de `SET_PIECE_REQUIRED` cambia al texto exacto de la spec; el resto de los errores de nombre y carpeta no cambia. `SET_PIECE_OTHER_TYPE` es nuevo y se usa tanto al crear como al agregar una pieza después. Los errores se devuelven con `{"error": {"code", "message"}}` y el mensaje en español que muestra la interfaz.
+
+### Mismo tipo de marca (`POST /api/sets/<id>/pieces` y `DELETE`)
+
+- Agregar exige que el tipo de marca de la pieza sea igual al de la marca del conjunto; si no, `SET_PIECE_OTHER_TYPE`. Se mantienen `SET_PIECE_IS_SET`, `SET_PIECE_ARCHIVED` y `SET_PIECE_DUPLICATE`, con la misma prioridad de antes.
+- Quitar no mira el tipo: cualquier pieza existente se puede quitar, también las heredadas de un conjunto mixto. Quitar no borra la prenda, que sigue en su carpeta, y quitar la última deja el conjunto vacío con el aviso existente (`empty` y «el conjunto quedó vacío»).
+- La misma prenda se puede reusar en varios conjuntos del mismo tipo; no se agrega ninguna restricción nueva.
+
+### Conjuntos mixtos heredados (RF-68)
+
+- **Definición única:** un conjunto es mixto cuando tiene piezas de los dos tipos de marca. Deja de serlo cuando todas sus piezas son del mismo tipo, **aunque ese tipo no sea el de su marca**. Las dos situaciones residuales son un conjunto propio con solo piezas de terceros y uno de terceros con solo piezas propias.
+- No hay migración ni borrado: las filas de `pieza_conjunto` se conservan. En desarrollo se siembran directo en la base porque la API ya no permite crearlas.
+- La ficha los muestra como están; se pueden quitar piezas, no agregar del otro tipo y, si se quitan todas, se aplica el aviso de conjunto vacío. Los dos residuos se conservan visibles y editables y tienen las mismas reglas de stock que un conjunto sin piezas propias (sin total ni estado).
+- `_piece_json` agrega `brand_type` para que la interfaz sepa el tipo de cada pieza sin una consulta por pieza; no cambia ninguna consulta de listas ni el snapshot de búsqueda.
+
+### Movimientos (`PATCH /api/garments/<id>` con `folder_id`)
+
+Se comparan la marca actual y la del destino. Cuando el tipo cambia, se evalúan primero las reglas de conjuntos y después las de stock de la 002 (RF-31), que no se tocan:
+
+| Elemento que se mueve | Destino de otro tipo | Resultado |
+| --- | --- | --- |
+| Conjunto vacío (0 piezas) | Sí | Se mueve; no crea mezcla |
+| Conjunto con una o más piezas | Sí | 400 `SET_MOVE_PIECES` con «No se puede mover un conjunto con piezas a una marca de otro tipo.»; no se borra nada |
+| Prenda que es pieza de uno o más conjuntos | Sí | 400 `GARMENT_MOVE_PIECE` con «No se puede mover una prenda que es pieza de un conjunto a una marca de otro tipo.»; primero hay que quitarla de todos |
+| Prenda que no es pieza | Sí | Reglas de stock/002 RF-31 como hoy (`STOCK_TO_THIRD_PARTY`, `THIRD_PARTY_VARIANTS`, `THIRD_PARTY_STOCK`) |
+| Cualquiera | Mismo tipo | Se mueve y conserva ficha, fotos, variantes y piezas |
+
+La consulta de piezas de una prenda solo se hace cuando el tipo de marca cambia; una edición normal no suma consultas. Los dos mensajes se comparan exactos en los tests, con mayúscula inicial y punto final.
+
+### Contrato de la API
+
+No hay endpoints nuevos. Cambian códigos, mensajes y un campo de la pieza:
+
+| Código | HTTP | Mensaje en español | Cuándo |
+| --- | --- | --- | --- |
+| `SET_PIECE_REQUIRED` | 400 | «Un conjunto de una marca propia necesita al menos una pieza propia.» | Crear en marca propia sin piezas |
+| `SET_PIECE_OTHER_TYPE` | 400 | «Un conjunto solo admite piezas de marcas del mismo tipo que su marca.» | Crear o agregar una pieza de otro tipo |
+| `SET_MOVE_PIECES` | 400 | «No se puede mover un conjunto con piezas a una marca de otro tipo.» | Mover un conjunto con piezas entre tipos |
+| `GARMENT_MOVE_PIECE` | 400 | «No se puede mover una prenda que es pieza de un conjunto a una marca de otro tipo.» | Mover una prenda que es pieza entre tipos |
+
+`GET /api/garments/<id>` sigue devolviendo `brand`, `folder`, `path`, `pieces` y `stock: null` cuando no corresponde total. `pieces[]` agrega `brand_type` (`propia`/`terceros`) junto a `id`, `name`, `kind`, `folder_id`, `archived`, `photo` y `path`. `POST /api/sets` y `POST /api/sets/<id>/pieces` devuelven la pieza con ese campo. `DELETE` conserva `{removed, remaining, empty}` y el mensaje de conjunto vacío. No cambia el stock ni la búsqueda.
+
+### Interfaz (T21)
+
+- **Hoja de alta:** nombre, carpeta, descripción, fotos y selector de piezas. El botón «Crear sin piezas» aparece solo en una marca de terceros; en propia no se ofrece y, al guardar sin piezas, se muestra el mensaje exacto sin cerrar la hoja. El selector filtra por el tipo de marca de la carpeta elegida: propias en una propia, de terceros en una de terceros, y nunca conjuntos.
+- **Detalle:** las piezas se ven con su foto y se agregan y quitan desde ahí; editar nombre, descripción o fotos no toca las piezas. El selector de «Agregar pieza» ofrece solo el mismo tipo, excluye los conjuntos y las piezas ya enlazadas.
+- **Mixto heredado:** se ve con sus dos tipos, se pueden quitar y no ofrece agregar del otro tipo; no hay aviso de migración.
+- **Vacío:** aviso de conjunto vacío en lugar de la lista, con la acción de agregar del tipo correcto; el conjunto no se borra solo.
+- **Inicio y búsqueda:** un conjunto sin total se ve con la etiqueta «Conjunto» y sin etiqueta de estado; con un filtro de estado no aparece. La etiqueta y el stock ya vienen calculados del backend, así que la interfaz no los recalcula.
+
+### Riesgos y decisiones
+
+- **Datos heredados.** Los conjuntos mixtos solo existen en bases viejas; no se migran ni se borran. Cualquier código que asuma que todas las piezas son del tipo del conjunto va a fallar con ellos: el total y el estado deben seguir saliendo de las piezas propias, y los tests los siembran directo en la base.
+- **Conjuntos vacíos en Inicio y búsqueda.** No pueden quedar afuera de la lista por no tener stock: se muestran con «Conjunto» y sin etiqueta de estado, y solo el filtro de estado los excluye. Es una regresión a cubrir, no un comportamiento nuevo.
+- **Selector filtrado.** Filtrar solo por tipo no alcanza: hay que excluir los conjuntos (RF-42), las piezas archivadas (RF-43), las ya enlazadas y las que no están en el snapshot visible. Se resuelve con las opciones que ya devuelve la búsqueda, sin endpoint nuevo.
+- **Mensajes exactos.** Los tres textos de la spec se muestran tal cual, incluidos mayúscula inicial y punto final; los tests comparan la cadena completa para que no se «normalicen» a minúsculas.
+- **Prioridad de reglas.** Las reglas de conjuntos se evalúan antes que las de stock al cambiar de tipo; si no, una prenda con stock devolvería el mensaje de stock y no el de pieza. Los tests de T13/002 RF-31 se mantienen para los casos que no son pieza.
+- **Tests existentes que cambian.** `test_create_set_without_pieces_is_rejected` pasa a distinguir propia (rechaza) de terceros (crea); `test_set_links_pieces_from_own_and_third_party_brands` se reemplaza por el mixto sembrado; `test_set_can_move_to_a_third_party_brand_even_with_piece_stock` se reemplaza por el rechazo y el conjunto vacío que sí se mueve.
+- **Sin cambios de stock.** No se agregan filas a `stock`, no se toca `set_total` ni los umbrales de estado, y un conjunto sin piezas propias sigue devolviendo `stock: null`.
 
 ## Estrategia de tests
 

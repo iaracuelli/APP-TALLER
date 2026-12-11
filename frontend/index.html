@@ -307,7 +307,7 @@
     <form id="set-create-form" class="sheet-body" novalidate>
       <div class="sheet-handle" aria-hidden="true"></div>
       <h2 id="set-create-title">Nuevo conjunto</h2>
-      <p class="hint">Enlaza prendas de cualquier marca. No lleva talles, stock ni variantes.</p>
+      <p id="set-create-hint" class="hint">No lleva talles, stock ni variantes.</p>
 
       <div class="field">
         <label for="set-create-name">Nombre</label>
@@ -339,6 +339,7 @@
       <p id="set-create-photos-chosen" class="hint" hidden></p>
 
       <p id="set-create-error" class="error" role="alert" hidden></p>
+      <button type="button" id="set-create-empty" class="sheet-action" hidden>Crear sin piezas</button>
       <div class="sheet-actions">
         <button type="button" class="secondary" data-close>Cancelar</button>
         <button type="submit">Crear conjunto</button>

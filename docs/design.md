@@ -28,6 +28,13 @@ Referencia visual aprobada (mockup navegable). La interfaz debe seguirla. Si alg
 - **Tabla de stock:** columnas por talle o una sola columna **«Único»**; mismo total, estado y umbral en ambos modos.
 - **Marcas de terceros:** sin variantes visibles, con «Ficha técnica» y sin tabla de stock; las variantes guardadas no se muestran, no cuentan como variantes en los conteos ni en los avisos de borrado —sus fotos sí se cuentan en el aviso de fotos y se borran con la prenda— y no se ofrecen en filtros ni stock. Una prenda de terceros con variantes o filas de stock guardadas (datos viejos de ejemplo) no se puede mover a una marca propia.
 
+## Conjuntos: alta y detalle
+- **Hoja de alta:** nombre, carpeta, descripción y fotos, como en una prenda, más el selector de piezas. En una marca de terceros la hoja ofrece **«Crear sin piezas»** y el selector muestra solo piezas de marcas de terceros; en una marca propia exige al menos una pieza propia y el conjunto no se crea hasta que haya una. Si se intenta guardar sin piezas, se muestra “Un conjunto de una marca propia necesita al menos una pieza propia.”. Las piezas se eligen de una lista con miniatura y ruta, y un conjunto no se ofrece como pieza de otro.
+- **Detalle de conjunto:** la ficha muestra nombre, fotos, descripción y las piezas con su foto; no tiene talles, talle único, variantes ni tabla de stock. Desde el detalle se agregan y se quitan piezas; editar el nombre, la descripción o las fotos no toca las piezas. Al agregar piezas, el selector ofrece solo prendas del mismo tipo de marca que el conjunto —propias en una marca propia, de terceros en una de terceros— y cada pieza se puede quitar.
+- **Conjunto vacío:** muestra el aviso de conjunto vacío en lugar de la lista de piezas, con la acción de agregar del tipo correcto, y se conserva: no se borra solo. La ficha de un conjunto de terceros creado sin piezas es válida.
+- **Conjunto mixto heredado:** se abre como está, con sus piezas de ambos tipos; permite quitarlas, pero no ofrece agregar piezas del otro tipo. Deja de ser mixto cuando **todas sus piezas son del mismo tipo de marca**, aunque ese tipo no sea el de su marca: un conjunto propio al que solo le quedan piezas de terceros y uno de terceros al que solo le quedan piezas propias se conservan visibles, no muestran total ni estado de stock y no se mueven a una marca de otro tipo; si queda vacío, muestra el aviso. No hay aviso de migración ni borrado automático.
+- **En Inicio, búsqueda y carpetas:** un conjunto de terceros —también vacío— se ve con la etiqueta «Conjunto» y sin etiqueta de stock, y con un filtro de estado no aparece; un conjunto propio vacío tampoco muestra estado de stock.
+
 ## Colores
 | Uso | Color |
 |---|---|

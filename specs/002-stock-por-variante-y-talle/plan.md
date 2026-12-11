@@ -4,6 +4,8 @@
 > Sigue la arquitectura de la spec 001: Flask + SQLite + frontend sin frameworks; la lógica de negocio va en `backend/services/` como funciones puras y las rutas solo orquestan.
 >
 > **Cambios de campo (09/12/2026):** aprobados con `spec.md` y `docs/design.md`. La 002 **no agrega tareas propias**: RF-33, RF-34 y RF-35 se implementan en **T14 de la spec 001**, porque el modo de talles vive en la prenda y la tabla de stock es el mismo componente. Este plan fija las decisiones que T14 debe respetar (`«Único»`, cambio de modo y migración).
+>
+> **Cambio de conjuntos (10/12/2026):** aprobado; la 002 **no agrega tareas**. RF-31 se re-verifica en **T20 de la 001**: una prenda que es pieza de un conjunto no se puede mover a una marca de otro tipo hasta quitarla de todos (spec 001, RF-34), y esa comprobación va antes de las condiciones de stock; un conjunto con piezas tampoco se mueve entre tipos y uno vacío sí. El stock del conjunto no cambia: sigue sin filas propias y sin total cuando no tiene piezas propias (RF-3, RF-4; spec 001, RF-68), lo que también se comprueba en T20 y en la regresión de T22. La interfaz y la verificación final quedan en T21 y T22 de la 001.
 
 ## Arquitectura
 

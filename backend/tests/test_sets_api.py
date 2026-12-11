@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 from backend.db import db
-from backend.models import Garment
+from backend.models import Garment, SetPiece
 
 
 def make_image(width=800, height=600, color=(120, 80, 40)):
@@ -119,6 +119,17 @@ def archive_garment(app, garment_id):
         db.session.commit()
 
 
+def seed_set_pieces(app, set_id, piece_ids):
+    """Reemplaza los enlaces de un conjunto directo en la base (datos heredados, RF-68)."""
+    with app.app_context():
+        SetPiece.query.filter_by(conjunto_id=set_id).delete(synchronize_session=False)
+        for position, piece_id in enumerate(piece_ids, start=1):
+            db.session.add(
+                SetPiece(conjunto_id=set_id, pieza_id=piece_id, position=position)
+            )
+        db.session.commit()
+
+
 def uploaded_files(app):
     return {
         path.name
@@ -162,7 +173,7 @@ def test_create_set_with_name_folder_description_photos_and_a_piece(client, app)
     assert "Look verano" in names
 
 
-def test_create_set_without_pieces_is_rejected(client):
+def test_create_set_without_pieces_in_an_own_brand_is_rejected(client):
     brand = create_brand(client)
     folder = create_folder(client, "Looks", brand_id=brand["id"])
 
@@ -174,9 +185,80 @@ def test_create_set_without_pieces_is_rejected(client):
     assert response.status_code == 400
     assert response.get_json()["error"] == {
         "code": "SET_PIECE_REQUIRED",
-        "message": "un conjunto necesita al menos una pieza",
+        "message": "Un conjunto de una marca propia necesita al menos una pieza propia.",
     }
     assert open_folder(client, folder["id"])["garments"] == []
+
+
+def test_create_set_in_an_own_brand_with_an_own_piece_is_accepted(client):
+    brand = create_brand(client)
+    folder = create_folder(client, "Looks", brand_id=brand["id"])
+    piece = create_garment(client, "Blusa", folder["id"])
+
+    conjunto = create_set(client, "Look", folder["id"], [piece["id"]])
+
+    assert conjunto["kind"] == "conjunto"
+    assert [item["id"] for item in conjunto["pieces"]] == [piece["id"]]
+    assert conjunto["pieces"][0]["brand_type"] == "propia"
+
+
+def test_create_set_in_an_own_brand_with_a_third_party_piece_is_rejected(client):
+    brand = create_brand(client)
+    folder = create_folder(client, "Looks", brand_id=brand["id"])
+    third = create_brand(client, "Terceros", "terceros")
+    other_folder = create_folder(client, "Camperas", brand_id=third["id"])
+    other_piece = create_garment(client, "Campera", other_folder["id"])
+
+    response = client.post(
+        "/api/sets",
+        json={
+            "name": "Look",
+            "folder_id": folder["id"],
+            "piece_ids": [other_piece["id"]],
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == {
+        "code": "SET_PIECE_OTHER_TYPE",
+        "message": "Un conjunto solo admite piezas de marcas del mismo tipo que su marca.",
+    }
+    assert open_folder(client, folder["id"])["garments"] == []
+
+
+def test_create_set_in_a_third_party_brand_can_start_empty_or_with_third_party_pieces(
+    client,
+):
+    third = create_brand(client, "Terceros", "terceros")
+    folder = create_folder(client, "Camperas", brand_id=third["id"])
+
+    empty = create_set(client, "Look vacío", folder["id"], [])
+    assert empty["pieces"] == []
+    opened = open_garment(client, empty["id"])
+    assert opened["pieces"] == []
+    assert client.get(f"/api/garments/{empty['id']}").get_json()["stock"] is None
+
+    piece = create_garment(client, "Campera", folder["id"])
+    with_piece = create_set(client, "Look con pieza", folder["id"], [piece["id"]])
+    assert [item["id"] for item in with_piece["pieces"]] == [piece["id"]]
+    assert with_piece["pieces"][0]["brand_type"] == "terceros"
+
+    own = create_brand(client, "Taller", "propia")
+    own_folder = create_folder(client, "Vestidos", brand_id=own["id"])
+    own_piece = create_garment(client, "Blusa", own_folder["id"])
+    wrong_type = client.post(
+        "/api/sets",
+        json={
+            "name": "Look mezclado",
+            "folder_id": folder["id"],
+            "piece_ids": [own_piece["id"]],
+        },
+    )
+
+    assert wrong_type.status_code == 400
+    assert wrong_type.get_json()["error"]["code"] == "SET_PIECE_OTHER_TYPE"
+    names = [item["name"] for item in open_folder(client, folder["id"])["garments"]]
+    assert names == ["Campera", "Look con pieza", "Look vacío"]
 
 
 def test_create_set_without_name_is_rejected(client):
@@ -287,7 +369,7 @@ def test_set_does_not_accept_sizes_or_variants(client):
     assert [item["id"] for item in opened["pieces"]] == [piece["id"]]
 
 
-def test_set_links_pieces_from_own_and_third_party_brands(client):
+def test_an_inherited_mixed_set_opens_with_both_brand_types(client, app):
     propia = create_brand(client, "Taller")
     propia_folder = create_folder(client, "Vestidos", brand_id=propia["id"])
     own_piece = create_garment(client, "Blusa", propia_folder["id"])
@@ -296,17 +378,157 @@ def test_set_links_pieces_from_own_and_third_party_brands(client):
     other_folder = create_folder(client, "Camperas", brand_id=terceros["id"])
     other_piece = create_garment(client, "Campera", other_folder["id"])
 
-    conjunto = create_set(
-        client,
-        "Look completo",
-        propia_folder["id"],
-        [own_piece["id"], other_piece["id"]],
-    )
+    conjunto = create_set(client, "Look completo", propia_folder["id"], [own_piece["id"]])
+    seed_set_pieces(app, conjunto["id"], [own_piece["id"], other_piece["id"]])
 
     pieces = open_garment(client, conjunto["id"])["pieces"]
     assert [piece["id"] for piece in pieces] == [own_piece["id"], other_piece["id"]]
+    assert [piece["brand_type"] for piece in pieces] == ["propia", "terceros"]
     assert pieces[0]["path"] == ["Taller", "Vestidos"]
     assert pieces[1]["path"] == ["Terceros", "Camperas"]
+
+    another_third = create_garment(client, "Pollera", other_folder["id"])
+    rejected = client.post(
+        f"/api/sets/{conjunto['id']}/pieces", json={"garment_id": another_third["id"]}
+    )
+
+    assert rejected.status_code == 400
+    assert rejected.get_json()["error"] == {
+        "code": "SET_PIECE_OTHER_TYPE",
+        "message": "Un conjunto solo admite piezas de marcas del mismo tipo que su marca.",
+    }
+    assert [piece["id"] for piece in open_garment(client, conjunto["id"])["pieces"]] == [
+        own_piece["id"],
+        other_piece["id"],
+    ]
+
+    removed = client.delete(
+        f"/api/sets/{conjunto['id']}/pieces/{other_piece['id']}"
+    )
+
+    assert removed.status_code == 200, removed.get_json()
+    assert removed.get_json()["removed"] is True
+    assert client.get(f"/api/garments/{other_piece['id']}").status_code == 200
+    assert [piece["id"] for piece in open_garment(client, conjunto["id"])["pieces"]] == [
+        own_piece["id"]
+    ]
+
+
+def test_add_piece_accepts_only_the_same_brand_type_in_both_directions(client):
+    own = create_brand(client, "Taller")
+    own_folder = create_folder(client, "Vestidos", brand_id=own["id"])
+    own_piece = create_garment(client, "Blusa", own_folder["id"])
+    own_set = create_set(client, "Look propio", own_folder["id"], [own_piece["id"]])
+    second_own = create_garment(client, "Pollera", own_folder["id"])
+
+    added = client.post(
+        f"/api/sets/{own_set['id']}/pieces", json={"garment_id": second_own["id"]}
+    )
+    assert added.status_code == 201, added.get_json()
+    assert added.get_json()["piece"]["brand_type"] == "propia"
+
+    third = create_brand(client, "Terceros", "terceros")
+    other_folder = create_folder(client, "Camperas", brand_id=third["id"])
+    other_piece = create_garment(client, "Campera", other_folder["id"])
+    rejected = client.post(
+        f"/api/sets/{own_set['id']}/pieces", json={"garment_id": other_piece["id"]}
+    )
+    assert rejected.status_code == 400
+    assert rejected.get_json()["error"]["code"] == "SET_PIECE_OTHER_TYPE"
+
+    third_set = create_set(client, "Look ajeno", other_folder["id"], [other_piece["id"]])
+    third_piece = create_garment(client, "Camisa", other_folder["id"])
+    third_added = client.post(
+        f"/api/sets/{third_set['id']}/pieces", json={"garment_id": third_piece["id"]}
+    )
+    assert third_added.status_code == 201, third_added.get_json()
+    assert third_added.get_json()["piece"]["brand_type"] == "terceros"
+
+    own_rejected = client.post(
+        f"/api/sets/{third_set['id']}/pieces", json={"garment_id": second_own["id"]}
+    )
+    assert own_rejected.status_code == 400
+    assert own_rejected.get_json()["error"]["code"] == "SET_PIECE_OTHER_TYPE"
+
+
+def test_removing_a_piece_keeps_the_garment_in_its_folder(client):
+    brand = create_brand(client)
+    folder = create_folder(client, "Looks", brand_id=brand["id"])
+    piece = create_garment(client, "Blusa", folder["id"])
+    conjunto = create_set(client, "Look", folder["id"], [piece["id"]])
+
+    removed = client.delete(f"/api/sets/{conjunto['id']}/pieces/{piece['id']}")
+
+    assert removed.status_code == 200
+    assert client.get(f"/api/garments/{piece['id']}").status_code == 200
+    ids = [item["id"] for item in open_folder(client, folder["id"])["garments"]]
+    assert piece["id"] in ids
+    assert conjunto["id"] in ids
+
+
+def test_an_own_set_with_only_third_party_pieces_is_kept_and_can_be_emptied(
+    client, app
+):
+    own = create_brand(client, "Taller")
+    own_folder = create_folder(client, "Vestidos", brand_id=own["id"])
+    own_piece = create_garment(client, "Blusa", own_folder["id"])
+    conjunto = create_set(client, "Look", own_folder["id"], [own_piece["id"]])
+
+    third = create_brand(client, "Terceros", "terceros")
+    other_folder = create_folder(client, "Camperas", brand_id=third["id"])
+    other_piece = create_garment(client, "Campera", other_folder["id"])
+    seed_set_pieces(app, conjunto["id"], [other_piece["id"]])
+
+    opened = open_garment(client, conjunto["id"])
+    assert [piece["id"] for piece in opened["pieces"]] == [other_piece["id"]]
+    assert opened["pieces"][0]["brand_type"] == "terceros"
+    assert client.get(f"/api/garments/{conjunto['id']}").get_json()["stock"] is None
+
+    edited = client.patch(
+        f"/api/garments/{conjunto['id']}", json={"name": "Look limpio"}
+    )
+    assert edited.status_code == 200, edited.get_json()
+    assert [piece["id"] for piece in open_garment(client, conjunto["id"])["pieces"]] == [
+        other_piece["id"]
+    ]
+
+    removed = client.delete(f"/api/sets/{conjunto['id']}/pieces/{other_piece['id']}")
+
+    assert removed.status_code == 200
+    assert removed.get_json() == {
+        "removed": True,
+        "empty": True,
+        "remaining": 0,
+        "message": "el conjunto quedó vacío",
+    }
+    kept = open_garment(client, conjunto["id"])
+    assert kept["pieces"] == []
+    assert client.get(f"/api/garments/{conjunto['id']}").get_json()["stock"] is None
+    assert client.get(f"/api/garments/{other_piece['id']}").status_code == 200
+
+
+def test_a_third_party_set_with_only_own_pieces_is_kept_and_can_be_emptied(
+    client, app
+):
+    third = create_brand(client, "Terceros", "terceros")
+    other_folder = create_folder(client, "Camperas", brand_id=third["id"])
+    conjunto = create_set(client, "Look vacío", other_folder["id"], [])
+
+    own = create_brand(client, "Taller")
+    own_folder = create_folder(client, "Vestidos", brand_id=own["id"])
+    own_piece = create_garment(client, "Blusa", own_folder["id"])
+    seed_set_pieces(app, conjunto["id"], [own_piece["id"]])
+
+    opened = open_garment(client, conjunto["id"])
+    assert [piece["brand_type"] for piece in opened["pieces"]] == ["propia"]
+    assert client.get(f"/api/garments/{conjunto['id']}").get_json()["stock"] is None
+
+    removed = client.delete(f"/api/sets/{conjunto['id']}/pieces/{own_piece['id']}")
+
+    assert removed.status_code == 200
+    assert removed.get_json()["empty"] is True
+    assert open_garment(client, conjunto["id"])["pieces"] == []
+    assert client.get(f"/api/garments/{own_piece['id']}").status_code == 200
 
 
 def test_the_same_garment_belongs_to_two_sets(client):
@@ -519,14 +741,16 @@ def test_deleting_a_piece_removes_it_from_the_set_and_warns_when_empty(client):
     assert client.get(f"/api/garments/{second['id']}").status_code == 404
 
 
-def test_deleting_a_folder_with_pieces_removes_them_from_their_sets(client):
+def test_deleting_a_folder_with_pieces_removes_them_from_their_sets(client, app):
     third_party = create_brand(client, "Terceros", "terceros")
     pieces_folder = create_folder(client, "Camperas", brand_id=third_party["id"])
     piece = create_garment(client, "Campera", pieces_folder["id"])
 
     own = create_brand(client, "Taller")
     own_folder = create_folder(client, "Looks", brand_id=own["id"])
-    conjunto = create_set(client, "Look", own_folder["id"], [piece["id"]])
+    helper = create_garment(client, "Blusa", own_folder["id"])
+    conjunto = create_set(client, "Look", own_folder["id"], [helper["id"]])
+    seed_set_pieces(app, conjunto["id"], [piece["id"]])
 
     deleted = client.delete(f"/api/folders/{pieces_folder['id']}?confirm=true")
 
@@ -539,7 +763,7 @@ def test_deleting_a_folder_with_pieces_removes_them_from_their_sets(client):
     assert client.get(f"/api/garments/{piece['id']}").status_code == 404
 
 
-def test_deleting_a_brand_with_pieces_removes_them_from_their_sets(client):
+def test_deleting_a_brand_with_pieces_removes_them_from_their_sets(client, app):
     third_party = create_brand(client, "Terceros", "terceros")
     pieces_folder = create_folder(client, "Camperas", brand_id=third_party["id"])
     piece = create_garment(client, "Campera", pieces_folder["id"])
@@ -547,9 +771,8 @@ def test_deleting_a_brand_with_pieces_removes_them_from_their_sets(client):
     own = create_brand(client, "Taller")
     own_folder = create_folder(client, "Looks", brand_id=own["id"])
     other_piece = create_garment(client, "Blusa", own_folder["id"])
-    conjunto = create_set(
-        client, "Look", own_folder["id"], [other_piece["id"], piece["id"]]
-    )
+    conjunto = create_set(client, "Look", own_folder["id"], [other_piece["id"]])
+    seed_set_pieces(app, conjunto["id"], [other_piece["id"], piece["id"]])
 
     deleted = client.delete(f"/api/brands/{third_party['id']}?confirm=true")
 

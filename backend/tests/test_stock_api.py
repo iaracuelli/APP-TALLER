@@ -3,7 +3,7 @@
 import pytest
 
 from backend.db import db
-from backend.models import Stock
+from backend.models import SetPiece, Stock
 
 
 def create_brand(client, name="Taller", brand_type="propia"):
@@ -55,6 +55,22 @@ def create_set(client, name, *, folder_id, piece_ids):
     )
     assert response.status_code == 201, response.get_json()
     return response.get_json()["set"]
+
+
+def seed_set_pieces(app, set_id, piece_ids):
+    """Enlaza piezas directo en la base para los mixtos heredados (RF-68)."""
+    with app.app_context():
+        SetPiece.query.filter_by(conjunto_id=set_id).delete(synchronize_session=False)
+        for position, piece_id in enumerate(piece_ids, start=1):
+            db.session.add(
+                SetPiece(conjunto_id=set_id, pieza_id=piece_id, position=position)
+            )
+        db.session.commit()
+
+
+def stored_stock_rows(app, garment_id):
+    with app.app_context():
+        return Stock.query.filter_by(prenda_id=garment_id).count()
 
 
 def folder_garments(client, folder_id):
@@ -419,7 +435,7 @@ def test_set_total_is_the_minimum_of_its_own_pieces(client):
     }
 
 
-def test_set_ignores_third_party_pieces(client):
+def test_set_ignores_third_party_pieces(client, app):
     own_brand = create_brand(client)
     own_folder = create_folder(client, "Looks", brand_id=own_brand["id"])
     own_piece = create_garment(client, "Blusa", own_folder["id"], talles=[90])
@@ -432,13 +448,15 @@ def test_set_ignores_third_party_pieces(client):
         client,
         "Look",
         folder_id=own_folder["id"],
-        piece_ids=[own_piece["id"], other_piece["id"]],
+        piece_ids=[own_piece["id"]],
     )
+    seed_set_pieces(app, conjunto["id"], [own_piece["id"], other_piece["id"]])
 
     stock = open_garment(client, conjunto["id"])["stock"]
 
     assert stock["total"] == 8
     assert stock["label"] == "Con stock"
+    assert stored_stock_rows(app, conjunto["id"]) == 0
 
 
 def test_set_with_a_single_own_piece_uses_its_total(client):
@@ -478,9 +496,11 @@ def test_set_counts_an_archived_piece(client):
     assert pieces[five["id"]]["archived"] is True
 
 
-def test_set_with_only_third_party_pieces_has_no_stock(client):
+def test_set_with_only_third_party_pieces_has_no_stock(client, app):
     own_brand = create_brand(client)
     own_folder = create_folder(client, "Looks", brand_id=own_brand["id"])
+    own_piece = create_garment(client, "Blusa", own_folder["id"], talles=[90])
+    save_stock(client, own_piece["id"], talle=90, cantidad=8)
     other_brand = create_brand(client, "Terceros", brand_type="terceros")
     other_folder = create_folder(client, "Ajena", brand_id=other_brand["id"])
     other_piece = create_garment(client, "Prestada", other_folder["id"])
@@ -488,13 +508,15 @@ def test_set_with_only_third_party_pieces_has_no_stock(client):
         client,
         "Look",
         folder_id=own_folder["id"],
-        piece_ids=[other_piece["id"]],
+        piece_ids=[own_piece["id"]],
     )
+    seed_set_pieces(app, conjunto["id"], [other_piece["id"]])
 
     assert open_garment(client, conjunto["id"])["stock"] is None
+    assert stored_stock_rows(app, conjunto["id"]) == 0
 
 
-def test_set_in_a_third_party_brand_has_no_stock(client):
+def test_set_in_a_third_party_brand_has_no_stock(client, app):
     own_brand = create_brand(client)
     own_folder = create_folder(client, "Vestidos", brand_id=own_brand["id"])
     piece = create_garment(client, "Blusa", own_folder["id"], talles=[90])
@@ -503,10 +525,23 @@ def test_set_in_a_third_party_brand_has_no_stock(client):
     other_brand = create_brand(client, "Terceros", brand_type="terceros")
     other_folder = create_folder(client, "Ajenas", brand_id=other_brand["id"])
     conjunto = create_set(
-        client, "Look", folder_id=other_folder["id"], piece_ids=[piece["id"]]
+        client, "Look", folder_id=other_folder["id"], piece_ids=[]
     )
+    seed_set_pieces(app, conjunto["id"], [piece["id"]])
 
     assert open_garment(client, conjunto["id"])["stock"] is None
+    assert stored_stock_rows(app, conjunto["id"]) == 0
+
+
+def test_empty_third_party_set_has_no_stock_and_creates_no_rows(client, app):
+    other_brand = create_brand(client, "Terceros", brand_type="terceros")
+    other_folder = create_folder(client, "Ajenas", brand_id=other_brand["id"])
+    conjunto = create_set(client, "Look vacío", folder_id=other_folder["id"], piece_ids=[])
+
+    opened = open_garment(client, conjunto["id"])
+    assert opened["garment"]["pieces"] == []
+    assert opened["stock"] is None
+    assert stored_stock_rows(app, conjunto["id"]) == 0
 
 
 def test_empty_set_has_no_stock(client):
@@ -583,7 +618,7 @@ def test_same_summary_in_ficha_folder_and_archived(client):
     assert in_archived["stock"] == expected
 
 
-def test_folder_list_shows_the_state_of_garments_and_sets(client):
+def test_folder_list_shows_the_state_of_garments_and_sets(client, app):
     brand = create_brand(client)
     folder = create_folder(client, "Looks", brand_id=brand["id"])
     own = create_garment(client, "Blusa", folder["id"], talles=[90])
@@ -599,8 +634,9 @@ def test_folder_list_shows_the_state_of_garments_and_sets(client):
         client,
         "Look prestado",
         folder_id=folder["id"],
-        piece_ids=[other_piece["id"]],
+        piece_ids=[own["id"]],
     )
+    seed_set_pieces(app, set_without_own["id"], [other_piece["id"]])
 
     listed = {item["id"]: item for item in folder_garments(client, folder["id"])}
 

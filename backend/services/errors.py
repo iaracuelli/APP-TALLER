@@ -77,7 +77,21 @@ SIZE_MODE_INVALID = Error(
 )
 SET_NOT_FOUND = Error("SET_NOT_FOUND", "no existe el conjunto", 404)
 SET_PIECE_REQUIRED = Error(
-    "SET_PIECE_REQUIRED", "un conjunto necesita al menos una pieza"
+    "SET_PIECE_REQUIRED",
+    "Un conjunto de una marca propia necesita al menos una pieza propia.",
+)
+SET_PIECE_OTHER_TYPE = Error(
+    "SET_PIECE_OTHER_TYPE",
+    "Un conjunto solo admite piezas de marcas del mismo tipo que su marca.",
+)
+SET_MOVE_PIECES = Error(
+    "SET_MOVE_PIECES",
+    "No se puede mover un conjunto con piezas a una marca de otro tipo.",
+)
+GARMENT_MOVE_PIECE = Error(
+    "GARMENT_MOVE_PIECE",
+    "No se puede mover una prenda que es pieza de un conjunto "
+    "a una marca de otro tipo.",
 )
 SET_PIECE_IS_SET = Error(
     "SET_PIECE_IS_SET", "un conjunto no puede contener otro conjunto"

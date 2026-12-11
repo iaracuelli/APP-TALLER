@@ -764,11 +764,35 @@ def test_move_garment_with_zero_stock_to_third_party_is_allowed_but_return_is_re
         assert [(row.talle, row.cantidad) for row in rows] == [(90, 0)]
 
 
-def test_set_can_move_to_a_third_party_brand_even_with_piece_stock(client):
-    brand, folder = setup_folder(client)
-    piece = create_garment(client, "Blusa", folder["id"], talles=[90])
+def test_set_with_pieces_cannot_move_to_a_third_party_brand(client):
+    _, origin = setup_folder(client)
+    piece = create_garment(client, "Blusa", origin["id"], talles=[90])
     save_stock(client, piece["id"], talle=90, cantidad=5)
-    conjunto = create_set(client, "Look", folder["id"], [piece["id"]])
+    conjunto = create_set(client, "Look", origin["id"], [piece["id"]])
+    third = create_brand(client, "Terceros", "terceros")
+    destination = create_folder(client, "Ajena", brand_id=third["id"])
+
+    response = client.patch(
+        f"/api/garments/{conjunto['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == {
+        "code": "SET_MOVE_PIECES",
+        "message": "No se puede mover un conjunto con piezas a una marca de otro tipo.",
+    }
+    body = open_garment(client, conjunto["id"])
+    assert body["garment"]["folder_id"] == origin["id"]
+    assert [item["id"] for item in body["garment"]["pieces"]] == [piece["id"]]
+    assert client.get(f"/api/garments/{piece['id']}").status_code == 200
+
+
+def test_an_empty_set_can_move_to_a_brand_of_another_type(client):
+    _, origin = setup_folder(client)
+    piece = create_garment(client, "Blusa", origin["id"])
+    conjunto = create_set(client, "Look", origin["id"], [piece["id"]])
+    emptied = client.delete(f"/api/sets/{conjunto['id']}/pieces/{piece['id']}")
+    assert emptied.status_code == 200
     third = create_brand(client, "Terceros", "terceros")
     destination = create_folder(client, "Ajena", brand_id=third["id"])
 
@@ -777,9 +801,76 @@ def test_set_can_move_to_a_third_party_brand_even_with_piece_stock(client):
     )
 
     assert response.status_code == 200, response.get_json()
-    body = open_garment(client, conjunto["id"])
-    assert body["garment"]["folder_id"] == destination["id"]
-    assert body["stock"] is None
+    opened = open_garment(client, conjunto["id"])
+    assert opened["garment"]["folder_id"] == destination["id"]
+    assert opened["garment"]["pieces"] == []
+    assert opened["stock"] is None
+
+
+def test_a_garment_that_is_a_piece_cannot_move_to_another_brand_type(client):
+    _, origin = setup_folder(client)
+    garment = create_garment(client, "Blusa", origin["id"])
+    conjunto = create_set(client, "Look", origin["id"], [garment["id"]])
+    third = create_brand(client, "Terceros", "terceros")
+    destination = create_folder(client, "Ajena", brand_id=third["id"])
+
+    response = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == {
+        "code": "GARMENT_MOVE_PIECE",
+        "message": (
+            "No se puede mover una prenda que es pieza de un conjunto "
+            "a una marca de otro tipo."
+        ),
+    }
+    assert open_garment(client, garment["id"])["garment"]["folder_id"] == origin["id"]
+    assert [item["id"] for item in open_garment(client, conjunto["id"])["garment"]["pieces"]] == [
+        garment["id"]
+    ]
+
+
+def test_a_piece_stays_blocked_until_removed_from_all_its_sets_then_stock_applies(
+    client,
+):
+    _, origin = setup_folder(client)
+    garment = create_garment(client, "Blusa", origin["id"], talles=[90])
+    save_stock(client, garment["id"], talle=90, cantidad=2)
+    first = create_set(client, "Look uno", origin["id"], [garment["id"]])
+    second = create_set(client, "Look dos", origin["id"], [garment["id"]])
+    third = create_brand(client, "Terceros", "terceros")
+    destination = create_folder(client, "Ajena", brand_id=third["id"])
+
+    still_in_two = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+    assert still_in_two.status_code == 400
+    assert still_in_two.get_json()["error"]["code"] == "GARMENT_MOVE_PIECE"
+
+    removed_first = client.delete(f"/api/sets/{first['id']}/pieces/{garment['id']}")
+    assert removed_first.status_code == 200
+    still_in_one = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+    assert still_in_one.status_code == 400
+    assert still_in_one.get_json()["error"]["code"] == "GARMENT_MOVE_PIECE"
+
+    removed_second = client.delete(f"/api/sets/{second['id']}/pieces/{garment['id']}")
+    assert removed_second.status_code == 200
+    with_stock = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+    assert with_stock.status_code == 400
+    assert with_stock.get_json()["error"]["code"] == "STOCK_TO_THIRD_PARTY"
+
+    save_stock(client, garment["id"], talle=90, cantidad=0)
+    moved = client.patch(
+        f"/api/garments/{garment['id']}", json={"folder_id": destination["id"]}
+    )
+    assert moved.status_code == 200, moved.get_json()
+    assert open_garment(client, garment["id"])["garment"]["folder_id"] == destination["id"]
 
 
 def test_open_garment_returns_its_ficha_without_author_or_history(client):

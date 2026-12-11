@@ -962,18 +962,39 @@ def test_mixed_corpus_filters_latest_and_third_party_regression(client, app):
     assert removed.get_json()["error"]["code"] == "VARIANT_ON_THIRD_PARTY"
 
     # Mover de terceros a propia con variantes guardadas se rechaza siempre;
-    # de propia a terceros con stock, también.
+    # de propia a terceros con stock, también. Si la prenda es pieza de un
+    # conjunto, la regla de conjuntos (RF-34) se evalúa primero.
     move = client.patch(
         f"/api/garments/{third_id}",
         json={"folder_id": meta["brand_folders"][0][1]},
     )
     assert move.status_code == 400
-    assert move.get_json()["error"]["code"] == "THIRD_PARTY_VARIANTS"
+    assert move.get_json()["error"]["code"] == "GARMENT_MOVE_PIECE"
 
+    with app.app_context():
+        membership = [
+            row.conjunto_id
+            for row in SetPiece.query.filter_by(pieza_id=third_id).all()
+        ]
+    assert membership
+    for set_id in membership:
+        removed_piece = client.delete(f"/api/sets/{set_id}/pieces/{third_id}")
+        assert removed_piece.status_code == 200, removed_piece.get_json()
+
+    move_without_sets = client.patch(
+        f"/api/garments/{third_id}",
+        json={"folder_id": meta["brand_folders"][0][1]},
+    )
+    assert move_without_sets.status_code == 400
+    assert move_without_sets.get_json()["error"]["code"] == "THIRD_PARTY_VARIANTS"
+
+    with app.app_context():
+        piece_ids = {row.pieza_id for row in SetPiece.query.all()}
     own_with_stock = next(
         item_id
         for item_id in meta["own_active_ids"]
         if meta["expected_stock"][item_id]["total"] > 0
+        and item_id not in piece_ids
     )
     move_to_third = client.patch(
         f"/api/garments/{own_with_stock}",
