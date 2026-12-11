@@ -1,6 +1,6 @@
 # Tareas 001 · Fichas de prendas y carpetas
 
-> 23 tareas (T0 a T22): T0 a T18 implementadas, incluidas las cinco de los cambios de campo del 09/12/2026 (T14 a T18), aprobados el 10/12/2026; **T19 quedó verificada en local y pendiente de la prueba en Android** (corrección de campo del 10/12/2026). **T20, T21 y T22 implementadas y verificadas en local**; T22 cierra el cambio de conjuntos aprobado por QA el 10/12/2026. Se hicieron en orden: cada una dejó `pytest` en verde y la app usable.
+> 26 tareas (T0 a T25): T0 a T18 implementadas, incluidas las cinco de los cambios de campo del 09/12/2026 (T14 a T18), aprobados el 10/12/2026; **T19 quedó verificada en local y pendiente de la prueba en Android** (corrección de campo del 10/12/2026). **T20, T21, T22 y T23 implementadas y verificadas en local**; T22 cierra el cambio de conjuntos y T23 el alta tolerante, ambos aprobados por QA el 10/12/2026 y 11/12/2026. **T24 implementada y verificada en local** (cambio de fotos de prendas y conjuntos, aprobado el 11/12/2026) y **T25 implementada y verificada en local** (variantes, notas y verificación final); el cambio de fotos y de alta tolerante queda completo en local. Se hacen en orden: cada una deja `pytest` en verde y la app usable.
 > **Ninguna tarea se da por hecha con `pytest` en rojo.** La última de las originales (T9, rendimiento) es la recortable si hay que reducir alcance: las nueve anteriores funcionan sin ella. De las nuevas, T18 es la de integración; T15 y T16 se detallan en `specs/003-busqueda-y-filtros/tasks.md` para no duplicar el mismo componente.
 
 ---
@@ -221,35 +221,35 @@
 
 ## T11 · Dos botones de foto (cámara y galería) 🟡
 
-**Objetivo:** que en el Android real cada acción de foto tenga su propio botón —«Sacar foto» abre la cámara y «Elegir de la galería» abre la galería—, al cargar una ficha o una nota y también al agregar o reemplazar una foto en una ficha o una nota ya abierta, sin cambiar la compresión, el cupo de cinco ni los avisos. Corrección de campo del 09/12/2026 pedida por el usuario.
+**Objetivo:** que en el Android real cada acción de foto tenga su propio botón —«Sacar foto» abre la cámara y «Elegir de la galería» abre la galería—, al cargar una ficha o una nota y también al agregar una foto en una ficha o una nota ya abierta, sin cambiar la compresión, el cupo de cinco ni los avisos. Corrección de campo del 09/12/2026 pedida por el usuario. **Flujo vigente desde el 11/12/2026 (T24):** el reemplazo por foto ya no existe; los dos botones viven una sola vez en el área de agregar, cada foto ya subida muestra solo «Eliminar» y con cinco no se ofrece agregar. Lo de esta tarea queda como historia y no contradice ese flujo.
 
-**RF:** RF-21 de la 001 (prenda, conjunto y variante; agregar y reemplazar) y RF-30 de la 004 (alta de nota y nota abierta). Re-verifica RF-18, RF-20, RF-25 y RF-38 de la 001 y RF-27, RF-29 y RF-33 de la 004 (mismo cupo, misma compresión, sin reemplazo de foto en notas), RNF-1 (44 px) y RNF-4 (textos en español).
+**RF:** RF-21 de la 001 (prenda, conjunto y variante; agregar —el reemplazo que se agregó acá se retira en T24—) y RF-30 de la 004 (alta de nota y nota abierta). Re-verifica RF-18, RF-20, RF-25 y RF-38 de la 001 y RF-27, RF-29 y RF-33 de la 004 (mismo cupo, misma compresión, sin reemplazo de foto en notas), RNF-1 (44 px) y RNF-4 (textos en español).
 
-**Archivos:** `frontend/index.html` (cada input de foto se parte en dos, con un `data-photo-context` por lugar: `photo-add` → `photo-add-camera`/`photo-add-gallery`, `photo-replace` → `photo-replace-camera`/`photo-replace-gallery`, `set-create` → `set-create-photos-camera`/`-gallery`, `variant-create` → `variant-create-photo-camera`/`-gallery`, `variant-edit` → `variant-edit-photo-camera`/`-gallery`, `note-create` → `note-create-photos-camera`/`-gallery`, `note-add` → `note-photo-add-camera`/`-gallery`; y dos botones de 44 px en cada lugar), `frontend/js/views/garment.js` (tira de fotos, «Reemplazar» de cada foto y hojas de variante), `frontend/js/views/sets.js` (alta de conjunto, si conserva su propio input), `frontend/js/views/notes.js` (alta de nota y «Agregar foto» de la nota abierta), `frontend/css/styles.css` (dos botones por lugar, de 44 px, sin tocar colores), `docs/design.md` (ficha de prenda y Notas: «Cámara o galería» pasa a «Sacar foto» y «Elegir de la galería», sin cambiar colores ni medidas), `backend/tests/test_frontend_photo_inputs.py` (nuevo: test de contrato que lee `frontend/index.html`).
+**Archivos:** `frontend/index.html` (cada input de foto se parte en dos, con un `data-photo-context` por lugar: `photo-add` → `photo-add-camera`/`photo-add-gallery`, `photo-replace` → `photo-replace-camera`/`-gallery` —**este par se retira en T24**—, `set-create` → `set-create-photos-camera`/`-gallery`, `variant-create` → `variant-create-photo-camera`/`-gallery`, `variant-edit` → `variant-edit-photo-camera`/`-gallery`, `note-create` → `note-create-photos-camera`/`-gallery`, `note-add` → `note-photo-add-camera`/`-gallery`; y dos botones de 44 px en cada lugar), `frontend/js/views/garment.js` (tira de fotos, «Reemplazar» de cada foto —retirado en T24— y hojas de variante), `frontend/js/views/sets.js` (alta de conjunto, si conserva su propio input), `frontend/js/views/notes.js` (alta de nota y «Agregar foto» de la nota abierta), `frontend/css/styles.css` (dos botones por lugar, de 44 px, sin tocar colores), `docs/design.md` (ficha de prenda y Notas: «Cámara o galería» pasa a «Sacar foto» y «Elegir de la galería», sin cambiar colores ni medidas), `backend/tests/test_frontend_photo_inputs.py` (nuevo: test de contrato que lee `frontend/index.html`).
 
 **Tests primero:**
-- En `backend/tests/test_frontend_photo_inputs.py`, un test de contrato que lea `frontend/index.html` con `Path(...).read_text(encoding="utf-8")`, agrupe los `<input type="file" accept="image/*">` por su `data-photo-context` y exija, para cada contexto (`photo-add`, `photo-replace`, `set-create`, `variant-create`, `variant-edit`, `note-create`, `note-add`), exactamente dos inputs: uno con `capture="environment"` y otro sin `capture`. Además, que no quede ningún contexto con un solo input. Se escribe antes del frontend y se espera **en rojo** (hoy hay un input por contexto); no toca backend ni la base.
+- En `backend/tests/test_frontend_photo_inputs.py`, un test de contrato que lea `frontend/index.html` con `Path(...).read_text(encoding="utf-8")`, agrupe los `<input type="file" accept="image/*">` por su `data-photo-context` y exija, para cada contexto de agregar (`photo-add`, `set-create`, `variant-create`, `variant-edit`, `note-create`, `note-add`), exactamente dos inputs: uno con `capture="environment"` y otro sin `capture`. Además, que no quede ningún contexto con un solo input. Se escribe antes del frontend y se espera **en rojo** (hoy hay un input por contexto); no toca backend ni la base. El contexto `photo-replace` que agregó esta tarea se retira en T24 y el contrato deja de exigirlo.
 - `node --check` sobre `garment.js`, `sets.js`, `notes.js` y `ui.js` antes de abrir el navegador, y `pytest` completo en verde con el test nuevo.
 
 **Prueba manual (Android real, después de los tests):**
 1. Ficha de prenda sin fotos: en la tira se ven «Sacar foto» y «Elegir de la galería»; «Sacar foto» abre la cámara y guarda la foto comprimida, y «Elegir de la galería» abre la galería y guarda la elegida.
-2. Ficha de prenda con una foto: «Reemplazar» ofrece las dos acciones; reemplazar con la cámara y con la galería mantiene el total de fotos y el cupo.
-3. Variante: al crearla y al editarla, cada botón abre lo que corresponde y la variante queda con su foto sin consumir cupo de la prenda.
+2. *(Histórico, ya no aplica desde T24)* Ficha de prenda con una foto: «Reemplazar» ofrecía las dos acciones. **Hoy cada foto ya subida muestra solo «Eliminar»**; para cambiar una foto se elimina —liberando un lugar del cupo— y se agrega otra desde el área de agregar.
+3. Variante: al crearla y al editarla —si todavía no tiene foto—, cada botón abre lo que corresponde y la variante queda con su foto sin consumir cupo de la prenda.
 4. Nota nueva: los dos botones están en la hoja; «Elegir de la galería» permite elegir varias y «Sacar foto» toma una por vez, respetando el máximo de cinco.
-5. Nota abierta con menos de cinco fotos: «Agregar foto» ofrece los dos botones y la foto aparece al final de la tira; con cinco, no se ofrece ninguno.
+5. Nota abierta con menos de cinco fotos: el área de agregar ofrece los dos botones y la foto aparece al final de la tira; con cinco, no se ofrece.
 6. Conjunto: se comporta igual que una prenda.
 En todos los casos, ningún botón abre la opción del otro y los avisos de error son los mismos de antes.
 
 **Hecho cuando:**
 - [x] El test de contrato nuevo arranca en rojo y queda en verde; `pytest` completo en verde y `node --check` sin errores.
-- [ ] En prenda, conjunto y variante hay dos botones separados, «Sacar foto» y «Elegir de la galería», al agregar y al reemplazar, y cada uno abre lo que dice (RF-21). **Pendiente de prueba manual en el Android real.**
+- [ ] En prenda, conjunto y variante hay dos botones separados, «Sacar foto» y «Elegir de la galería», al agregar, y cada uno abre lo que dice (RF-21). El reemplazo que se agregó en esta tarea se retira en T24. **Pendiente de prueba manual en el Android real.**
 - [ ] En el alta de una nota y en una nota abierta hay dos botones separados, con el mismo cupo y los mismos avisos (RF-30 de la 004). **Pendiente de prueba manual en el Android real.**
 - [x] La compresión a 1600 px, el cupo de cinco y el rechazo de archivos inválidos no cambian; no se tocó el backend ni el modelo de datos.
 - [x] `docs/design.md` dice en la ficha y en Notas «Sacar foto» y «Elegir de la galería», sin cambios de colores ni de medidas.
 - [x] A 390 px los dos botones se ven completos, miden al menos 44 px y no generan scroll horizontal (RNF-1); los textos están en español.
 - [ ] La prueba manual del Android real de arriba quedó hecha y recién entonces se marcan los criterios de RF-21 y RF-30.
 
-> Verificación local (09/12/2026): `pytest` 487 tests en verde y `node --check` sin errores. En Chrome DevTools a 390 px se comprobaron los dos botones en tira de prenda/conjunto, en reemplazar, en alta/edición de variante, en alta de conjunto, en alta de nota y en nota abierta (con y sin fotos): todos miden al menos 44 px, sin scroll horizontal y con los textos en español; cada botón dispara su input (cámara con `capture="environment"`, galería sin `capture`) y la galería conserva `multiple` en alta de nota y de conjunto. Falta la prueba física en el Android real (T11, pasos 1 a 6).
+> Verificación local (09/12/2026): `pytest` 487 tests en verde y `node --check` sin errores. En Chrome DevTools a 390 px se comprobaron los dos botones en tira de prenda/conjunto, en el reemplazo (retirado en T24), en alta/edición de variante, en alta de conjunto, en alta de nota y en nota abierta (con y sin fotos): todos miden al menos 44 px, sin scroll horizontal y con los textos en español; cada botón dispara su input (cámara con `capture="environment"`, galería sin `capture`) y la galería conserva `multiple` en alta de nota y de conjunto. Falta la prueba física en el Android real (T11, pasos 1 a 6).
 
 ---
 
@@ -429,7 +429,7 @@ En todos los casos, ningún botón abre la opción del otro y los avisos de erro
 **Prueba manual (Android real, después de los tests):**
 1. Crear una variante con «Sacar foto»: se guarda con su foto, sin el error «response.json is not a function» y sin consumir cupo de la prenda.
 2. Crear otra variante con «Elegir de la galería»: se guarda igual que con la cámara.
-3. Abrir una variante existente, elegir una foto y guardar: la foto aparece en la ficha y el cupo de la prenda no cambia.
+3. Abrir una variante existente **sin foto**, elegir una foto y guardar: la foto aparece en la ficha y el cupo de la prenda no cambia. Si la variante ya tiene foto, desde T25 la fila la muestra con «Eliminar» y la hoja no ofrece cámara ni galería hasta quitarla; después se agrega otra desde la hoja, sin reemplazo.
 4. Forzar un fallo de subida (archivo inválido o error de red): se muestra el error, la variante no se guarda y la hoja queda con el nombre vacío y sin «Foto elegida».
 5. Cerrar la hoja y crear una variante sin foto: queda sin foto; no hereda la foto del intento fallido.
 6. Repetir la foto con cámara y con galería en una prenda, en un conjunto y en una nota: siguen funcionando como antes (su código de subida no cambió).
@@ -438,7 +438,7 @@ En todos los casos, ningún botón abre la opción del otro y los avisos de erro
 - [x] El test de contrato nuevo arranca en rojo y queda en verde; `pytest` completo en verde y `node --check` sin errores.
 - [x] `createVariant` y `updateVariant` esperan la respuesta (`readResponse(await fetch(...))`), ninguna función de `api.js` pasa `fetch(` sin `await` a `readResponse`, y `sendPhoto`, `createSet` y `createNote` siguen igual (RF-26, RF-67).
 - [ ] En el Android real, una variante nueva con foto de cámara y otra con foto de galería se guardan sin error (RF-26, RF-67).
-- [ ] En el Android real, agregar o cambiar la foto de una variante existente se guarda y no altera el cupo de la prenda (RF-26, RF-29).
+- [ ] En el Android real, agregar una foto a una variante existente **sin foto** se guarda y no altera el cupo de la prenda; si ya tiene foto, la fila la muestra con «Eliminar» y la hoja no ofrece cámara ni galería hasta quitarla, sin reemplazo (RF-26, RF-29; T25).
 - [ ] Si el alta o la edición falla, se muestra el error en español, no se guarda la variante ni el cambio, la hoja queda sin nombre ni foto elegida y la siguiente variante sin foto no hereda la anterior (RF-67).
 - [ ] Prendas, conjuntos y notas siguen subiendo fotos con cámara y de la galería sin cambios, y no se tocó el backend (RF-20, RF-21 de la 001; RF-30 de la 004).
 - [ ] La prueba manual del Android real de arriba quedó hecha; sin ella no se marcan los criterios de RF-26 ni de RF-67. **T19 no se marca como hecha hasta entonces.**
@@ -510,6 +510,10 @@ En todos los casos, ningún botón abre la opción del otro y los avisos de erro
 
 ---
 
+> **Flujo de fotos (11/12/2026):** la tira de fotos de la hoja de alta y del detalle del conjunto no se toca en esta tarea; desde T24 rige el flujo nuevo: los dos botones de agregar una sola vez en el área de agregar, cada foto ya subida solo con «Eliminar», sin reemplazo y sin ofrecer agregar con cinco fotos (RF-21, RF-25). Editar nombre, descripción o fotos sigue sin tocar las piezas (RF-46).
+
+---
+
 ## T22 · `docs/design.md` y verificación final de los conjuntos ✅
 
 **Objetivo:** comprobar que la sección «Conjuntos: alta y detalle» de `docs/design.md` se cumple tal como está escrita y corregir solo los desvíos de implementación, sin cambiar colores, tipografía ni medidas, y sin perder lo que ya funcionaba en stock, búsqueda e Inicio.
@@ -538,6 +542,103 @@ En todos los casos, ningún botón abre la opción del otro y los avisos de erro
 - [x] `MEMORY.md` actualizado con el estado del cambio de conjuntos y lo aprendido.
 
 > **Verificación de T22 (10/12/2026):** `pytest` **578** en verde, sin tocar backend, tests, CSS ni JS. La revisión de `docs/design.md` contra la implementación no encontró desvíos: la hoja de alta muestra «Crear sin piezas» solo en terceros, el selector pide `GET /api/search?brand_type=…` y filtra `kind = prenda`, el mensaje exacto de propia es «Un conjunto de una marca propia necesita al menos una pieza propia.», el detalle agrega/quita piezas sin copiarlas ni borrarlas, el mixto heredado muestra sus dos tipos y solo permite quitar, el vacío conserva su aviso y su acción, y Inicio/búsqueda/carpetas muestran «Conjunto» sin stock. Guion a 390 px con Chrome DevTools (`emulate({viewport: "390x844x3,mobile,touch"})`) sobre una base temporal con marca propia y de terceros, prendas con y sin stock, conjuntos con pieza, vacíos, mixto y residuo: (1) alta propia sin «Crear sin piezas», selector con solo «Blusa P» y, al guardar vacío, el mensaje exacto con la hoja abierta; con una pieza se creó y navegó a la ficha; (2) alta en terceros con «Crear sin piezas» (48 px), selector solo con «Falda T» y «Vestido T», conjunto vacío creado y ficha válida con el aviso; (3) detalle con pieza, foto, ruta y «Quitar», sin talles, variantes ni tabla de stock; editar nombre y descripción conservó la pieza; (4) conjunto propio vacío con aviso y sin stock; mixto con «Blusa P» y «Falda T», quitar en ambas y agregar solo propias; residuo propio con «Falda T» visible, sin total/estado y con agregar solo propias; (5) Inicio con las últimas 4, «Conjunto vacío» de terceros con solo «Conjunto»; búsqueda «Conjunto» con 6 resultados y etiquetas correctas; estado «Sin stock» → «Ningún resultado»; talle 90 → los conjuntos quedan excluidos; (6) estados vacíos «Todavía no hay marcas», «Todavía no hay prendas» + «Ir a Marcas» y «Ningún resultado»; (7) `scrollWidth = 390` en Inicio, carpetas, fichas, hojas y estados vacíos; botones de 44/48 px, foco visible de 2 px de acento, etiquetas con texto, barra inferior con Marcas activa en la ficha y oculta en hojas, y consola limpia (solo favicon); (8) regresión: stock de una prenda propia (90/95, total 7 y edición de una celda), búsqueda con texto y filtros, e Inicio sin búsqueda siguen igual. Los mensajes de movimiento se mantienen cubiertos por los tests de T20; la interfaz no ofrece mover una prenda a otra marca. No hubo cambios de colores, tipografía, radios ni medidas.
+
+---
+
+## T23 · Alta de conjunto tolerante a piezas ausentes o lista no disponible ✅
+
+**Objetivo:** que el alta de un conjunto abra siempre y permita crear: si no hay prendas para elegir o la lista de prendas no está disponible, la hoja sigue abierta, el selector muestra «No hay prendas para elegir» y no aparece un error de la app; en una marca de terceros se crea vacío y en una propia se mantiene el mínimo de una pieza con su mensaje exacto. Solo frontend.
+
+**RF:** RF-70 de la 001; re-verifica RF-37, RF-39 y RF-48 (ficha vacía válida, mensaje de propia y aviso de conjunto vacío), RNF-1 y RNF-4. No cambia el backend: `POST /api/sets` ya responde `SET_PIECE_REQUIRED` en propia sin piezas.
+
+**Archivos:** `frontend/js/views/sets.js` (`pieceChecks` y `loadPieceOptions`, más sus dos llamadas), `backend/tests/test_frontend_set_pieces.py` (opcional: test de contrato que lee `sets.js`). Sin cambios en `backend/app.py`, en el modelo ni en `docs/design.md` (la sección «Conjuntos: alta y detalle» ya describe el comportamiento).
+
+**Tests primero:**
+- `node --check frontend/js/views/sets.js` antes de abrir el navegador.
+- Test de contrato opcional en `backend/tests/test_frontend_set_pieces.py`: lee `frontend/js/views/sets.js` y comprueba que `loadPieceOptions` normaliza la respuesta con `Array.isArray(results)` y que el texto del estado vacío es exactamente «No hay prendas para elegir». No se intenta detectar el `...` con una expresión regular: sería frágil, y ese caso se verifica a mano (paso 1). Antes del arreglo el texto dice «Todavía no hay prendas para elegir.».
+- `pytest` completo en verde antes y después.
+
+**Prueba manual (390 px, `emulate({viewport: "390x844x3,mobile,touch"})`):**
+1. Marca de terceros sin prendas: abrir «+ Conjunto» → la hoja se abre, el selector dice «No hay prendas para elegir» y no hay error de la app; «Crear sin piezas» crea el conjunto y su detalle muestra el aviso de conjunto vacío (RF-48).
+2. Marca propia sin prendas: la hoja se abre con el mismo texto, sin «Crear sin piezas»; guardar sin piezas muestra «Un conjunto de una marca propia necesita al menos una pieza propia.» y no crea nada (RF-39).
+3. Lista no disponible: bloquear `GET /api/search` en DevTools (o forzar `results` no-lista) y abrir el alta → la hoja se abre igual, con «No hay prendas para elegir» y sin el error de la app; en terceros se crea vacío (RF-70).
+4. Con prendas disponibles: el selector sigue mostrando las casillas y el alta con piezas funciona como antes, sin conjuntos en la lista (RF-42).
+5. Detalle de un conjunto vacío: se abre sin errores y conserva su acción de agregar (RF-48).
+
+**Hecho cuando:**
+- [x] `pieceChecks` devuelve siempre un arreglo y `...pieceChecks(items)` no rompe ni en el alta ni en el detalle; `loadPieceOptions` tolera `results` ausente o que no sea lista.
+- [x] Sin prendas o sin lista, la hoja se abre, muestra «No hay prendas para elegir» y no muestra un error de la app; en terceros se crea vacío.
+- [x] En una marca propia se mantiene el mínimo de una pieza y el mensaje exacto, y no se crea nada sin piezas.
+- [x] El alta con prendas disponibles y el detalle vacío siguen funcionando, con el aviso de conjunto vacío.
+- [x] A 390 px no hay scroll horizontal ni botones menores a 44 px, los textos están en español y `node --check` pasa sin errores.
+- [x] `pytest` completo en verde; no se tocó el backend ni el modelo de datos.
+
+> **Verificación local (11/12/2026):** el test de contrato `test_frontend_set_pieces.py` arrancó en rojo (sin `Array.isArray` y con el texto viejo) y quedó en verde; `pytest` **580** en verde (578 + 2) y `node --check frontend/js/views/sets.js` sin errores. En Chrome DevTools a 390 px (`emulate({viewport: "390x844x3,mobile,touch"})`) sobre una base temporal: (1) tercero sin prendas → hoja abierta, «No hay prendas para elegir», «Crear sin piezas» creó el conjunto vacío y su detalle mostró el aviso; (2) propia sin prendas → el mismo texto, sin «Crear sin piezas», y guardar sin piezas dejó el mensaje exacto «Un conjunto de una marca propia necesita al menos una pieza propia.» sin crear nada; (3) lista no disponible (se reemplazó `window.fetch` para rechazar `/api/search`) → hoja abierta con el texto, sin errores de consola y creación vacía en terceros; (4) con prendas disponibles → casillas de Blusa y Falda, sin conjuntos, y el alta con una pieza la enlazó; (5) detalle vacío → se abrió sin errores y conservó el aviso y la acción «Pieza». En las hojas `scrollWidth = 390` y los botones miden 48 px de alto. Además del `Array.isArray`, `loadPieceOptions` atrapa el fallo de red de la lista y lo trata como «no hay prendas» (RF-70), porque bloquear la respuesta hace que `fetch` rechace; no se tocó el backend ni el modelo.
+
+---
+
+## T24 · Fotos en prendas y conjuntos: solo «Eliminar» y un único lugar para agregar ✅
+
+**Objetivo:** que en una prenda o en un conjunto los dos botones de foto estén una sola vez, en el área de agregar; que cada foto ya subida muestre solo «Eliminar» con confirmación; que con cinco fotos no se ofrezca agregar —tampoco al crear con cinco—; y que no quede ninguna acción de reemplazo por foto. El cupo de cinco, la compresión y el visor no cambian.
+
+**RF:** RF-21, RF-24 y RF-25 (y RF-18, RF-20 y RF-23 siguen igual). Re-verifica RF-19 (con cinco no se ofrece agregar) y RF-62 (anterior/siguiente del visor siguen recorriendo el mismo orden). RNF-1 y RNF-4.
+
+**Archivos:** `frontend/index.html` (se retiran los dos inputs `photo-replace-camera`/`photo-replace-gallery`), `frontend/js/views/garment.js` (tarjeta de foto: solo «Eliminar»; área de agregar: `photoChoiceButtons` una vez y solo si hay cupo; se retiran `replaceTarget` y el listener de los inputs `photo-replace-*`), `frontend/js/api.js` (se quita `replacePhoto`, que queda sin uso), `frontend/js/views/sets.js` (en el alta, cuando las fotos elegidas llegan a cinco, se dejan de ofrecer los dos botones), `frontend/css/styles.css` (solo si queda una clase sin uso), `backend/tests/test_frontend_photo_inputs.py` (contrato actualizado). Sin cambios de backend, modelo, compresión ni cupo: `PUT /api/photos/<id>` y su test de T4 quedan como están, pero la interfaz ya no los usa.
+
+**Tests primero:**
+- Actualizar `backend/tests/test_frontend_photo_inputs.py` **antes** del frontend y esperar **en rojo**: los contextos que exigen dos inputs pasan a ser solo los de agregar (`photo-add`, `set-create`, `variant-create`, `variant-edit`, `note-create`, `note-add`); se elimina `photo-replace` de la lista y se agrega la comprobación de que no quede ningún input `data-photo-context="photo-replace"` ni ningún `id="photo-replace…"`, y de que `frontend/js/api.js` ya no exporte `replacePhoto`.
+- `pytest` completo en verde al terminar y `node --check` sobre `garment.js`, `sets.js` y `api.js`.
+
+**Prueba manual (390 px):**
+1. Prenda sin fotos: el área de agregar muestra «Sacar foto» y «Elegir de la galería» una sola vez y una tarjeta de placeholder; subir una foto la agrega al final.
+2. Cada foto ya subida muestra una sola acción, «Eliminar»; al tocarla pide confirmación, elimina la foto y deja las demás en su orden.
+3. Con cuatro fotos el área de agregar sigue ofreciéndose y la quinta se agrega; con cinco el área desaparece y queda el aviso de máximo, sin botones.
+4. Al crear un conjunto con cinco fotos elegidas, los dos botones dejan de ofrecerse; con cuatro se ofrecen y el alta guarda las cinco.
+5. Un conjunto se comporta igual que una prenda, y el visor se sigue abriendo desde cada foto, con anterior/siguiente en el mismo orden.
+6. No hay ningún botón ni input de reemplazo por foto.
+
+**Hecho cuando:**
+- [x] El test de contrato actualizado arranca en rojo y queda en verde; `pytest` completo en verde.
+- [x] En prenda y conjunto los dos botones de foto están una sola vez, en el área de agregar, y cada foto ya subida muestra solo «Eliminar» con confirmación (RF-21, RF-24).
+- [x] Con cinco fotos el área de agregar no se ofrece, tampoco al crear con cinco, y para agregar otra hay que eliminar una; eliminar libera el lugar y la nueva queda al final (RF-19, RF-21, RF-24).
+- [x] Se retiraron `replaceTarget`, el listener de `photo-replace-*`, los dos inputs y `replacePhoto`; no queda ninguna acción de reemplazo (RF-25).
+- [x] Cupo de cinco, compresión a 1600 px, visor y confirmaciones de borrado no cambian; no se tocó el backend ni el modelo (RF-18, RF-20, RF-23, RF-62).
+- [x] A 390 px no hay scroll horizontal, los botones miden al menos 44 px y los textos están en español; `node --check` sin errores.
+
+> **Verificación local (11/12/2026):** el test de contrato arrancó en rojo (`photo-replace` y `replacePhoto` todavía presentes) y quedó en verde; `pytest` **581** en verde (580 + el test nuevo) y `node --check` sin errores en `garment.js`, `sets.js` y `api.js`. En Chrome DevTools a 390 px (`emulate({viewport: "390x844x3,mobile,touch"})`) sobre una base temporal: prenda sin fotos con el área de agregar una sola vez, dos botones (44 y 51,6 px) y placeholder; con una foto, solo «Eliminar» y el área de agregar; con cuatro, el área sigue y la quinta se sube; con cinco, el área desaparece, queda el aviso de máximo y las cinco tarjetas muestran solo «Eliminar»; eliminar la primera con confirmación deja las fotos 2 a 5 en orden, devuelve el área de agregar y la foto nueva queda al final (posición 6). El visor abrió en la primera foto de la tira y «siguiente» pasó a la segunda. El conjunto se comportó igual (cinco fotos, sin talles, stock ni variantes). En el alta de conjunto, con cuatro fotos elegidas se ven «4 fotos elegidas» y los dos botones (48 px), con cinco se ocultan ambos y se conserva la etiqueta; el alta con cinco guardó el conjunto y su ficha abrió sin área de agregar, y al reabrir la hoja los botones vuelven a ofrecerse. `scrollWidth = 390` en todas las pantallas, sin errores de consola y sin acciones de reemplazo.
+
+---
+
+## T25 · Fotos en variantes y notas, y verificación final ✅
+
+**Objetivo:** cerrar el flujo nuevo en las dos fichas que faltan: una variante con foto la muestra con «Eliminar» en su fila y no ofrece cámara ni galería hasta quitarla, y su hoja de edición solo agrega foto si no tiene; una nota con fotos ya subidas muestra solo «Eliminar» por foto y el área de agregar una sola vez, y con cinco no se ofrece —tampoco al crear—. Después, la verificación final a 390 px de prendas, conjuntos, variantes y notas.
+
+**RF:** RF-26, RF-29 y RF-33 de la 001; RF-23, RF-26, RF-28, RF-30 y RF-33 de la 004. Re-verifica RF-21, RF-24, RF-25 y RF-62 de la 001 y RF-27, RF-29 y RF-34 a RF-37 de la 004 (cupo y visor no cambian), RNF-1 y RNF-4 de la 001, y RNF-1, RNF-2 y RNF-4 de la 004.
+
+**Archivos:** `frontend/js/views/garment.js` (fila de la variante: «Eliminar» de la foto, con confirmación, junto a «Eliminar variante»; hoja de edición: sin selector de foto si ya tiene), `frontend/js/views/notes.js` (tarjeta de foto: solo «Eliminar»; alta: los dos botones se ocultan al llegar a cinco; detalle: área de agregar una vez con menos de cinco), `frontend/js/views/sets.js` solo si la verificación final encuentra un desvío, `frontend/css/styles.css` solo si hace falta para los botones, `docs/design.md` solo si la verificación encuentra una diferencia con la guía aprobada. Sin cambios de backend, modelo, compresión ni cupo.
+
+**Tests primero:** no aplica pytest nuevo (es interfaz). Antes de tocar el código, escribir el guion manual con estos casos y comprobar en la implementación actual qué falta:
+1. Variante con foto: la fila muestra la foto con «Eliminar» (hoy dice «Quitar») y «Eliminar variante» aparte; «Eliminar» pide confirmación, deja la variante sin foto y no la borra.
+2. Variante con foto: la hoja de edición no ofrece cámara ni galería (hoy sí las muestra); al quitar la foto desde la fila, la hoja vuelve a ofrecerlas y se agrega una nueva, sin reemplazo.
+3. Variante sin foto: la hoja ofrece «Sacar foto» y «Elegir de la galería» y la foto se guarda sin consumir el cupo de la prenda (RF-26 sigue igual).
+4. Nota con fotos: cada foto muestra solo «Eliminar» (hoy dice «Quitar»), pide confirmación y conserva el orden; el área de agregar aparece una vez con menos de cinco.
+5. Nota en el alta: al elegir cinco fotos, los dos botones dejan de ofrecerse (hoy solo cambia la etiqueta); con menos se ofrecen y la nota se crea con las fotos.
+6. Nota abierta con cinco: no se ofrece agregar; al eliminar una, el área vuelve.
+7. Nota sin fotos: no hay tira ni placeholder, pero sí el área de agregar.
+8. Regresión: prenda y conjunto con el flujo de T24, cupo de cinco, visor con anterior/siguiente y «Cerrar», y borrados con confirmación.
+
+**Prueba manual (390 px, `emulate({viewport: "390x844x3,mobile,touch"})`), después de los cambios:** recorrer los ocho casos; comprobar que «Eliminar» de la foto de la variante no la borra y que el cupo de la prenda no cambia; que el visor abre las fotos de variante y de nota con la versión de hasta 1600 px; que con cinco fotos no se ofrece agregar en prenda, conjunto, variante ni nota; y que no hay acciones de reemplazo en ninguna pantalla. `node --check` sobre `garment.js`, `notes.js` y `sets.js` antes de abrir el navegador.
+
+**Hecho cuando:**
+- [x] Una variante con foto la muestra con «Eliminar» en su fila, con confirmación; ese «Eliminar» no borra la variante y no cambia el cupo de la prenda, y «Eliminar variante» sigue siendo otra acción (RF-26, RF-29, RF-33).
+- [x] La hoja de edición de una variante con foto no ofrece cámara ni galería hasta quitarla; sin foto sí las ofrece y la nueva se guarda sin consumir el cupo de la prenda (RF-26, RF-29).
+- [x] Una nota con fotos ya subidas muestra solo «Eliminar» por foto, con confirmación, y el área de agregar con los dos botones una sola vez; con cinco no se ofrece, tampoco al crear (004 RF-23, RF-26, RF-28, RF-30, RF-33).
+- [x] Una nota sin fotos conserva el área de agregar, y al quitarle la última foto queda sin tira y con el área.
+- [x] Cupo de cinco, compresión a 1600 px, visor y borrados con confirmación no cambian, y no hay ninguna acción de reemplazo por foto en prendas, conjuntos, variantes ni notas (001 RF-21, RF-24, RF-25, RF-62; 004 RF-27, RF-29, RF-34 a RF-37).
+- [x] La verificación final a 390 px de prendas, conjuntos, variantes y notas está hecha: sin scroll horizontal, controles de al menos 44 px y textos en español (001 RNF-1, RNF-4; 004 RNF-1, RNF-2).
+- [x] `pytest` completo en verde y `node --check` sin errores; no se tocó el backend ni el modelo de datos.
+
+> **Verificación local (11/12/2026):** `pytest` **581** en verde y `node --check` sin errores en `garment.js`, `notes.js` y `sets.js` (el test de contrato de `index.html`/`api.js` sigue igual y pasa). En Chrome DevTools a 390 px (`emulate({viewport: "390x844x3,mobile,touch"})`) sobre una base y `uploads/` temporales: la fila de una variante con foto muestra «Editar», «Eliminar» (foto) y «Eliminar variante»; «Eliminar» pide confirmación con el aviso de que la variante queda sin foto y el cupo no cambia, quita solo la foto y la variante sigue existiendo. La hoja de edición de esa variante no muestra «Sacar foto» ni «Elegir de la galería» y explica que la foto se quita desde la fila; al quitarla, la hoja vuelve a ofrecer los dos botones. Una variante sin foto los ofrece desde el alta y la edición. En las notas, cada foto muestra solo «Eliminar» con confirmación, el área de agregar aparece una sola vez con menos de cinco, con cinco no se ofrece (se comprobó la nota abierta con cinco y el alta al elegir cinco archivos, donde los dos botones se ocultan y queda «Fotos elegidas: 5 de 5»), al eliminar una foto el área vuelve y el orden se conserva, y una nota sin fotos no tiene tira ni placeholder pero sí el área. En el alta se ofrecen con menos de cinco y la nota se creó con tres fotos (alta verificada por API porque el servidor de desarrollo rechaza el `multipart` en chunks que genera la carga de archivos por CDP; el camino de `createNote` no cambió). Regresión: prenda y conjunto con el flujo de T24 (área de agregar una vez, solo «Eliminar» por foto), visor con anterior/siguiente y «Cerrar», y cupo, compresión y confirmaciones sin cambios. `scrollWidth = 390`, sin botones visibles menores a 44 px y todo en español. No se tocó backend, modelo, compresión ni cupo.
 
 ---
 

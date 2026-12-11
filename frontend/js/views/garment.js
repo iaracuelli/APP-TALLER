@@ -9,7 +9,6 @@ import {
   listGarmentSets,
   previewGarmentDeletion,
   previewVariantDeletion,
-  replacePhoto,
   unarchiveGarment,
   updateGarment,
   updateStock,
@@ -48,7 +47,6 @@ import {
 
 let activeToken = 0;
 let data = null;
-let replaceTarget = null;
 let variantEditTarget = null;
 const editSizeEditor = bindSizeEditor(
   document.querySelector('[data-size-editor="garment-edit"]'),
@@ -121,24 +119,6 @@ function photoCard(garment, photo) {
     ),
     el("figcaption", { className: "photo-actions" }, [
       el("button", {
-        className: "secondary",
-        attrs: { type: "button" },
-        text: "Sacar foto",
-        onClick: () => {
-          replaceTarget = photo;
-          clickPhotoInput("photo-replace-camera");
-        },
-      }),
-      el("button", {
-        className: "secondary",
-        attrs: { type: "button" },
-        text: "Elegir de la galería",
-        onClick: () => {
-          replaceTarget = photo;
-          clickPhotoInput("photo-replace-gallery");
-        },
-      }),
-      el("button", {
         className: "danger",
         attrs: { type: "button" },
         text: "Eliminar",
@@ -151,17 +131,16 @@ function photoCard(garment, photo) {
 function photoStrip(garment) {
   const photos = garment.photos || [];
   const canAdd = photos.length < 5;
-  const add = el("div", { className: "photo-add" }, [
-    photoChoiceButtons({
-      className: "photo-add-choices",
-      disabled: !canAdd,
-      onCamera: () => clickPhotoInput("photo-add-camera"),
-      onGallery: () => clickPhotoInput("photo-add-gallery"),
-    }),
-    canAdd
-      ? null
-      : el("small", { text: "Ya hay cinco fotos" }),
-  ]);
+  // El área de agregar se dibuja solo con cupo; con cinco queda el aviso, sin botones.
+  const add = canAdd
+    ? el("div", { className: "photo-add" }, [
+        photoChoiceButtons({
+          className: "photo-add-choices",
+          onCamera: () => clickPhotoInput("photo-add-camera"),
+          onGallery: () => clickPhotoInput("photo-add-gallery"),
+        }),
+      ])
+    : null;
 
   const cards = photos.map((photo) => photoCard(garment, photo));
 
@@ -183,7 +162,7 @@ function photoStrip(garment) {
         "aria-label": "Fotos de la prenda",
       },
     },
-    [add, ...cards],
+    [add, ...cards].filter(Boolean),
   );
 
   const hint = canAdd
@@ -211,7 +190,7 @@ function variantRow(garment, variant) {
       el("button", {
         className: "secondary",
         attrs: { type: "button" },
-        text: "Quitar",
+        text: "Eliminar",
         onClick: () => openVariantPhotoDelete(variant),
       }),
     );
@@ -221,7 +200,7 @@ function variantRow(garment, variant) {
     el("button", {
       className: "danger-outline",
       attrs: { type: "button" },
-      text: "Eliminar",
+      text: "Eliminar variante",
       onClick: () => openVariantDelete(variant),
     }),
   );
@@ -772,6 +751,14 @@ function openVariantEdit(variant) {
   const chosen = document.getElementById("variant-edit-photo-chosen");
   chosen.textContent = "";
   chosen.hidden = true;
+
+  // Con foto no se ofrecen cámara ni galería hasta quitarla desde la fila (RF-26, RF-29).
+  const hasPhoto = Boolean(variant.photo);
+  document.getElementById("variant-edit-photo-choice").hidden = hasPhoto;
+  document.getElementById("variant-edit-photo-hint").textContent = hasPhoto
+    ? "La foto se quita con «Eliminar» en la fila de la variante. Después podés agregar otra desde acá."
+    : "La foto es opcional.";
+
   clearError("variant-edit-error");
   document.getElementById("variant-edit-sheet").showModal();
   document.getElementById("variant-edit-name").focus();
@@ -792,9 +779,9 @@ function openPhotoDelete(photo) {
 
 function openVariantPhotoDelete(variant) {
   confirmAction({
-    title: "Quitar foto",
-    message: `¿Quitar la foto de la variante «${variant.name}»? La variante queda sin foto.`,
-    confirmLabel: "Quitar foto",
+    title: "Eliminar foto",
+    message: `¿Eliminar la foto de la variante «${variant.name}»? La variante queda sin foto y el cupo de la prenda no cambia.`,
+    confirmLabel: "Eliminar foto",
     onConfirm: async () => {
       await deletePhoto(variant.photo.id, { confirm: true });
       invalidateAll();
@@ -981,28 +968,6 @@ for (const inputId of ["photo-add-camera", "photo-add-gallery"]) {
 
       try {
         await uploadGarmentPhoto(data.garment.id, file);
-        input.value = "";
-        invalidateAll();
-        await reload();
-      } catch (error) {
-        input.value = "";
-        toast(error.message);
-      }
-    });
-}
-
-for (const inputId of ["photo-replace-camera", "photo-replace-gallery"]) {
-  document
-    .getElementById(inputId)
-    .addEventListener("change", async (event) => {
-      const input = event.currentTarget;
-      const file = input.files[0];
-      if (!file || !replaceTarget) {
-        return;
-      }
-
-      try {
-        await replacePhoto(replaceTarget.id, file);
         input.value = "";
         invalidateAll();
         await reload();

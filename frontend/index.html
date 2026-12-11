@@ -288,11 +288,11 @@
 
       <input id="variant-edit-photo-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="variant-edit" aria-hidden="true" tabindex="-1">
       <input id="variant-edit-photo-gallery" class="file-input" type="file" accept="image/*" data-photo-context="variant-edit" aria-hidden="true" tabindex="-1">
-      <div class="photo-choice-group">
+      <div id="variant-edit-photo-choice" class="photo-choice-group">
         <button type="button" id="variant-edit-photo-camera-pick" class="add-button">Sacar foto</button>
         <button type="button" id="variant-edit-photo-gallery-pick" class="add-button">Elegir de la galería</button>
       </div>
-      <p class="hint">La foto es opcional.</p>
+      <p id="variant-edit-photo-hint" class="hint">La foto es opcional.</p>
       <p id="variant-edit-photo-chosen" class="hint" hidden></p>
 
       <p id="variant-edit-error" class="error" role="alert" hidden></p>
@@ -553,8 +553,6 @@
 
   <input id="photo-add-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="photo-add" aria-hidden="true" tabindex="-1">
   <input id="photo-add-gallery" class="file-input" type="file" accept="image/*" data-photo-context="photo-add" aria-hidden="true" tabindex="-1">
-  <input id="photo-replace-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="photo-replace" aria-hidden="true" tabindex="-1">
-  <input id="photo-replace-gallery" class="file-input" type="file" accept="image/*" data-photo-context="photo-replace" aria-hidden="true" tabindex="-1">
   <input id="note-photo-add-camera" class="file-input" type="file" accept="image/*" capture="environment" data-photo-context="note-add" aria-hidden="true" tabindex="-1">
   <input id="note-photo-add-gallery" class="file-input" type="file" accept="image/*" data-photo-context="note-add" aria-hidden="true" tabindex="-1">
 

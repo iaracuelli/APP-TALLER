@@ -7,6 +7,8 @@
 > **Corrección de campo (10/12/2026):** agrega la tarea **T19**, solo de frontend, por el fallo de la foto de variante en el Android real (ver «Corrección de campo (10/12/2026): T19»). No toca backend, modelo de datos, compresión ni cupo de fotos.
 >
 > **Cambio de conjuntos aprobado (10/12/2026):** agrega las tareas **T20, T21 y T22** (backend, interfaz y verificación final) para las reglas de conjuntos aprobadas por QA. No agrega tablas ni columnas, no migra datos y no cambia el stock: el conjunto sigue sin filas propias en `stock` (ver «Cambio de conjuntos aprobado (10/12/2026): T20 a T22»).
+>
+> **Cambio de fotos y alta tolerante aprobado (11/12/2026):** agrega las tareas **T23, T24 y T25** (alta de conjunto tolerante a piezas ausentes, fotos de prendas y conjuntos, y fotos de variantes y notas con la verificación final). Solo frontend: no hay rutas, tablas, columnas ni migración nuevas, y no cambian la compresión, el cupo de cinco, el visor, el backend ni el modelo de datos (ver «Cambio de fotos y alta tolerante aprobado (11/12/2026): T23 a T25»).
 
 ## Arquitectura
 
@@ -84,7 +86,7 @@ Representación y decisiones:
 | `tree.would_create_cycle(folder_id, new_parent_id, parent_map)` | detecta mover dentro de sí o de una subcarpeta | `test_tree.py`: mover a sí misma y a descendiente (RF-12) |
 | `tree.count_deletion(subtree_ids, garments, variants, photos)` | carpetas, prendas, variantes y fotos a borrar | `test_tree.py`: conteos de RF-4/RF-14, incluidos conjuntos |
 | `sizes.normalize(values)` | enteros positivos, sin repetir, ordenados; rechaza 0 o negativos | `test_sizes.py`: 90,85,95 → 85,90,95; repetido (RF-58) |
-| `photos.can_add(garment_photos)` / `photos.quota_after(action, owner)` | cupo de cinco y efecto de eliminar/reemplazar en prenda o variante | `test_photos.py`: sexta foto rechazada; variante no consume cupo (RF-19, RF-24, RF-25) |
+| `photos.can_add(garment_photos)` / `photos.quota_after(action, owner, photos)` | cupo de cinco y efecto de eliminar una foto en prenda o variante; la API conserva `"replace"` en `quota_after` junto con su test, pero la interfaz ya no ofrece reemplazar (RF-19, RF-24, RF-25) | `test_photos.py`: sexta foto rechazada; variante no consume cupo (RF-19, RF-24, RF-25) |
 | `sets.can_link(conjunto, pieza)` | rechaza conjuntos anidados y piezas archivadas | `test_sets.py`: RF-42, RF-43 |
 | `sets.remove_piece_result(...)` | indica si el conjunto queda vacío tras quitar una pieza | `test_sets.py`: RF-48 |
 | `images.target_size(w, h, max_side=1600)` | calcula el lado mayor sin agrandar | `test_images.py`: 3000→1600, 800→800 (RF-20) |
@@ -104,14 +106,14 @@ Devuelven JSON; los errores usan `{"error": {"code", "message"}}` con mensaje en
 | `GET /api/folders/<id>/deletion-preview`, `DELETE /api/folders/<id>` | confirmación y borrado (RF-14) |
 | `POST /api/garments`, `GET /api/garments/<id>`, `PATCH /api/garments/<id>` | crear, abrir y editar ficha de prenda o conjunto (RF-15 a RF-17, RF-31 a RF-33, RF-46, RF-53) |
 | `GET /api/garments/<id>/deletion-preview`, `DELETE /api/garments/<id>` | confirmación con variantes y fotos; quita la prenda de sus conjuntos (RF-35, RF-47, RF-49) |
-| `POST /api/garments/<id>/photos`, `PUT /api/photos/<id>`, `DELETE /api/photos/<id>` | subir, reemplazar y eliminar fotos de prenda (RF-18 a RF-25) |
+| `POST /api/garments/<id>/photos`, `DELETE /api/photos/<id>` | subir y eliminar fotos de prenda (RF-18 a RF-25) |
 | `POST /api/garments/<id>/variants`, `PATCH /api/variants/<id>`, `DELETE /api/variants/<id>` | variantes y su foto (RF-26 a RF-30) |
 | `POST /api/sets`, `POST /api/sets/<id>/pieces`, `DELETE /api/sets/<id>/pieces/<garment_id>` | crear conjunto y manejar piezas (RF-37 a RF-43, RF-48) |
 | `GET /api/garments/<id>/sets` | conjuntos a los que pertenece una prenda (RF-44) |
 | `POST /api/garments/<id>/archive`, `POST /api/garments/<id>/unarchive`, `GET /api/archived` | archivo y vista de archivadas (RF-50, RF-51, RF-52) |
 | `GET /uploads/<filename>` | sirve las fotos comprimidas |
 
-Las fotos se guardan como `uploads/<uuid>.<ext>` después de comprimir (RF-20) y se borran del disco solo cuando su fila se elimina con confirmación.
+Las fotos se guardan como `uploads/<uuid>.<ext>` después de comprimir (RF-20) y se borran del disco solo cuando su fila se elimina con confirmación. La ruta `PUT /api/photos/<id>` sigue en el backend y en sus tests desde T4, pero desde T24 la interfaz no la usa: no hay reemplazo de foto (RF-25).
 
 ## Pantallas del frontend (una página, router por hash)
 
@@ -139,7 +141,7 @@ Las confirmaciones de borrado son un diálogo propio (no `confirm()` del navegad
 
 La prueba en el Android real detectó dos fallos de interfaz que el usuario pidió corregir. Ninguno toca backend, modelo de datos ni la compresión: cambian el disparador de la subida y el orden de capas del visor.
 
-- **Dos botones de foto (T11, RF-21 de la 001 y RF-30 de la 004).** Un solo `<input type="file" accept="image/*">` no alcanza en Android: sin `capture` el selector del sistema ofrece solo la galería, y con `capture` fuerza la cámara; no hay un atributo que ofrezca las dos opciones. Por eso cada lugar donde hoy hay un input pasa a tener **dos inputs ocultos y dos botones de 44 px**: «Sacar foto» (con `capture="environment"`) y «Elegir de la galería» (sin `capture`). Contextos: tira de la ficha de prenda o conjunto (agregar), cada foto de la tira (reemplazar), alta y edición de variante (foto de la variante), alta de conjunto y alta de nota (varias fotos) y nota abierta (agregar foto). Donde el input ya era `multiple` (alta de nota y alta de conjunto), la galería lo conserva y la cámara toma una foto por vez; en los dos casos se respeta el cupo de cinco y los mismos errores. Los dos botones usan el mismo código de subida de hoy (`value = ""` y `click()` sobre el input correspondiente), así que compresión, cupo, `photo_errors` y avisos no cambian. `docs/design.md` deja de decir «Cámara o galería» en la ficha y en Notas y nombra los dos botones, sin tocar colores ni medidas. Un test de contrato en `backend/tests/test_frontend_photo_inputs.py` lee `frontend/index.html` y exige, por contexto, exactamente dos inputs de imagen: uno con `capture="environment"` y otro sin `capture`; se escribe antes del frontend y arranca en rojo.
+- **Dos botones de foto (T11, RF-21 de la 001 y RF-30 de la 004).** Un solo `<input type="file" accept="image/*">` no alcanza en Android: sin `capture` el selector del sistema ofrece solo la galería, y con `capture` fuerza la cámara; no hay un atributo que ofrezca las dos opciones. Por eso cada lugar donde hoy hay un input pasa a tener **dos inputs ocultos y dos botones de 44 px**: «Sacar foto» (con `capture="environment"`) y «Elegir de la galería» (sin `capture`). Contextos: tira de la ficha de prenda o conjunto (agregar), cada foto de la tira (reemplazar) —**retirado en T24: cada foto ya subida muestra solo «Eliminar» y no hay reemplazo (RF-21, RF-25)**—, alta y edición de variante (foto de la variante), alta de conjunto y alta de nota (varias fotos) y nota abierta (agregar foto). Donde el input ya era `multiple` (alta de nota y alta de conjunto), la galería lo conserva y la cámara toma una foto por vez; en los dos casos se respeta el cupo de cinco y los mismos errores. Los dos botones usan el mismo código de subida de hoy (`value = ""` y `click()` sobre el input correspondiente), así que compresión, cupo, `photo_errors` y avisos no cambian. `docs/design.md` deja de decir «Cámara o galería» en la ficha y en Notas y nombra los dos botones, sin tocar colores ni medidas. Un test de contrato en `backend/tests/test_frontend_photo_inputs.py` lee `frontend/index.html` y exige, por contexto, exactamente dos inputs de imagen: uno con `capture="environment"` y otro sin `capture`; se escribe antes del frontend y arranca en rojo. El contexto `photo-replace` y sus dos inputs se retiran en T24, y el contrato pasa a exigir que no exista ningún contexto ni acción de reemplazo por foto.
 - **Controles del visor por encima del zoom (T12, RF-61 de la 001).** La foto del visor se transforma con `scale` (1 a 4) y `translate`; al estar transformada, se dibuja por encima de sus hermanos, y la barra con «Cerrar» viene antes en el orden del documento y no tiene `z-index`, así que la foto ampliada la tapa y se queda con el toque. Los controles anterior/siguiente sí tienen `z-index: 1`, pero comparten el problema cuando la foto se agranda sobre ellos. La corrección es de capas, sin tocar la lógica del zoom: `.viewer` aísla su contexto de apilado (`isolation: isolate`), la barra y las flechas suben a una capa por encima de `.viewer-photo` y de `.viewer-image` (`z-index`, con la barra en `position: relative`), y los controles declaran `pointer-events: auto` mientras la foto queda debajo. No se agranda ni se achica ningún control, no se cambia el `transform-origin` ni los topes 1–4, y no se agrega un overlay que tape la foto. Se verifica en Chrome DevTools con `transform: scale(4)` aplicado por `evaluate` sobre `#viewer-image` (y `document.elementFromPoint` en el centro de «Cerrar»), y a mano en el Android real con zoom 2× y 4×.
 
 ## Cambios de campo aprobados (09/12/2026): T13 y T14
@@ -291,6 +293,42 @@ No hay endpoints nuevos. Cambian códigos, mensajes y un campo de la pieza:
 - **Prioridad de reglas.** Las reglas de conjuntos se evalúan antes que las de stock al cambiar de tipo; si no, una prenda con stock devolvería el mensaje de stock y no el de pieza. Los tests de T13/002 RF-31 se mantienen para los casos que no son pieza.
 - **Tests existentes que cambian.** `test_create_set_without_pieces_is_rejected` pasa a distinguir propia (rechaza) de terceros (crea); `test_set_links_pieces_from_own_and_third_party_brands` se reemplaza por el mixto sembrado; `test_set_can_move_to_a_third_party_brand_even_with_piece_stock` se reemplaza por el rechazo y el conjunto vacío que sí se mueve.
 - **Sin cambios de stock.** No se agregan filas a `stock`, no se toca `set_total` ni los umbrales de estado, y un conjunto sin piezas propias sigue devolviendo `stock: null`.
+
+## Cambio de fotos y alta tolerante aprobado (11/12/2026): T23 a T25
+
+Solo frontend: no hay ruta, tabla, columna ni migración nuevas; no cambian el cupo de cinco, la compresión, el visor, la búsqueda, el stock ni la base. Las tareas están en `tasks.md`: **T23** (alta de conjunto tolerante, RF-70), **T24** (fotos de prendas y conjuntos) y **T25** (fotos de variantes y notas, más la verificación final).
+
+### Alta de conjunto tolerante (T23, RF-70)
+
+**Causa del fallo.** `pieceChecks(items)` de `frontend/js/views/sets.js` devuelve un `HTMLElement` (`el("p", …)`) cuando la lista está vacía y un arreglo cuando hay prendas. Las dos llamadas hacen `container.replaceChildren(...pieceChecks(items))`: al expandir con `...` un elemento suelto, el navegador lanza `TypeError: … is not iterable`, la hoja queda abierta con «Cargando prendas…» y no se puede crear. Además, `loadPieceOptions` hace `results.filter(...)` sobre lo que devuelve `loadHome`; si la respuesta no trae `results` o no es una lista (lista no disponible), `.filter` truena antes de llegar al selector.
+
+**Arreglo.**
+- `pieceChecks` siempre devuelve un arreglo: `[el("p", …)]` en el caso vacío y `items.map(...)` en el resto, para que `...pieceChecks(items)` sea seguro en el alta y en el detalle.
+- `loadPieceOptions` normaliza la respuesta: `const results = Array.isArray(data?.results) ? data.results : []`, y recién después filtra `kind === "prenda"`. La lista ausente o con otra forma se trata como «no hay prendas», no como error de la app.
+- El texto del estado vacío pasa a ser el de la spec, exacto: «No hay prendas para elegir» (hoy dice «Todavía no hay prendas para elegir.»). En una marca propia el mínimo de una pieza y su mensaje exacto no cambian (RF-39); en terceros el alta vacía sigue permitida (RF-37, RF-48).
+- No se toca el orden de validación del alta ni el backend: `POST /api/sets` sigue devolviendo `SET_PIECE_REQUIRED` en propia sin piezas.
+
+### Contrato de fotos (T24)
+
+- **Contextos de agregar:** `photo-add` (tira de prenda o conjunto), `set-create`, `variant-create`, `variant-edit`, `note-create` y `note-add`; cada uno con exactamente dos inputs de imagen, uno con `capture="environment"` y otro sin `capture`. **Ya no existe `photo-replace`**: se retiran sus dos inputs de `frontend/index.html`, el estado `replaceTarget` y su listener en `garment.js`, y `replacePhoto` de `frontend/js/api.js`, que queda sin uso.
+- **El área de agregar se dibuja solo si hay cupo** (`photos.length < 5`): deja de renderizarse deshabilitada con «Ya hay cinco fotos»; el aviso de máximo queda como texto, sin botones. Con cinco fotos —también al crear con cinco— no se ofrece agregar. Lo mismo en el alta de conjunto: cuando las fotos elegidas llegan a cinco, los dos botones dejan de mostrarse y queda la etiqueta de conteo.
+- **Cada foto ya subida muestra solo «Eliminar»**, con la confirmación de RF-24; se retiran «Sacar foto» y «Elegir de la galería» de cada tarjeta. El backend conserva `PUT /api/photos/<id>` y `photos.quota_after("replace", …)` con sus tests de T4: no se borran, simplemente la interfaz ya no los usa (RF-25).
+- **Test de contrato actualizado:** `backend/tests/test_frontend_photo_inputs.py` deja de exigir `photo-replace` y agrega una comprobación de que no queden inputs ni acciones de reemplazo por foto (sin `data-photo-context="photo-replace"`, sin `id="photo-replace-…"` y sin `replacePhoto` en `api.js`). Se escribe antes del frontend y arranca en rojo.
+
+### Variantes y notas (T25)
+
+- **Variante con foto:** en su fila, la foto se muestra con **«Eliminar»** (hoy dice «Quitar») y la confirmación de RF-24; el botón de la variante se rotula **«Eliminar variante»** para no confundir las dos acciones (ya es así en el diálogo y en `docs/design.md`). Ese «Eliminar» quita solo la foto, no la variante (RF-29, RF-33).
+- **Hoja de edición de variante:** si la variante ya tiene foto, no se ofrece cámara ni galería (hoy el selector se muestra siempre); se indica que la foto se quita con «Eliminar» desde la fila y después se agrega otra desde la hoja, sin reemplazo. El alta de variante mantiene los dos botones. RF-26, RF-67 no cambian.
+- **Notas:** cada foto ya subida muestra solo **«Eliminar»** (hoy dice «Quitar») con confirmación; el área de agregar con los dos botones aparece una sola vez y solo con menos de cinco (RF-23, RF-26, RF-30, RF-33). En el alta, al elegir cinco fotos, los dos botones dejan de ofrecerse (hoy solo cambia la etiqueta), y con cinco no se ofrece agregar tampoco al crear (RF-23, RF-28).
+- **Verificación final:** recorrido a 390 px de prendas, conjuntos, variantes y notas, más la regresión de cupo, visor y borrados (RF-62 de la 001; RF-34 a RF-37 de la 004).
+
+### Riesgos del cambio
+
+- **Cinco fotos al crear.** Ocultar el área de agregar al llegar a cinco deja la selección sin forma de corregirla sin cerrar la hoja; es lo que pide RF-21/RF-23 y la selección se rehace abriendo la hoja de nuevo. No se agrega un botón de quitar en el alta.
+- **Variante con foto.** Quedan dos acciones parecidas en la misma fila: «Eliminar» (foto) y «Eliminar variante» (variante). Se distinguen por texto, por el diálogo y por la confirmación; el test manual debe comprobar que «Eliminar» no borra la variante ni cambia el cupo de la prenda.
+- **Notas.** El alta con cinco fotos y una nota sin tira de fotos con el área de agregar son los dos casos que más se rompen: se verifican a 390 px después de T25.
+- **Test de contrato viejo.** `test_frontend_photo_inputs.py` exige hoy `photo-replace`; al escribir primero el contrato nuevo, la suite queda en rojo a propósito hasta que T24 retira los inputs. No se da ninguna tarea por hecha con `pytest` en rojo.
+- **Sin cambios de backend ni de modelo.** `PUT /api/photos/<id>`, `photos.quota_after("replace", …)`, la tabla `foto`, `note_photo`, la compresión y el visor quedan igual; si la regresión encuentra un fallo, se corrige el frontend, no el backend.
 
 ## Estrategia de tests
 

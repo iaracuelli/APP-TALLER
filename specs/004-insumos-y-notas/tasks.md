@@ -1,6 +1,6 @@
 # Tareas 004 · Insumos y notas
 
-> Seis tareas (T0 a T5), en orden y sin mezclar áreas: modelo y servicios puros → API de insumos → API de notas y fotos → interfaz de Insumos y Notas → barra inferior y validación → edición de insumos y notas (RF-45 a RF-60).
+> Seis tareas (T0 a T5), en orden y sin mezclar áreas: modelo y servicios puros → API de insumos → API de notas y fotos → interfaz de Insumos y Notas → barra inferior y validación → edición de insumos y notas (RF-45 a RF-60). El cambio de fotos del 11/12/2026 no agrega tareas acá: se implementa en **T24 y T25 de `specs/001-fichas-y-carpetas/tasks.md`** (ver «Cambio de campo: solo «Eliminar» por foto y un único lugar para agregar»).
 > Cada tarea empieza por sus tests y termina con `pytest` en verde. **Ninguna tarea se da por hecha con `pytest` en rojo.**
 > Al cerrar cada tarea se actualiza `MEMORY.md` (estado, decisiones nuevas con su porqué y errores a evitar), sin marcar como hechas las tareas siguientes.
 
@@ -93,7 +93,7 @@
 - [x] Insumos lista con nombre, cantidad y tilde; el alta pide nombre y cantidad y muestra los errores de la API; tildar y destildar mueve la fila sin confirmación; borrar y «Limpiar comprados» piden confirmación y la limpieza informa cuántos borra; la acción no aparece sin comprados y el vacío dice «Todavía no hay insumos».
 - [x] Notas lista con título y miniatura de la primera foto; una nota sin fotos se ve solo con su título; el vacío dice «Todavía no hay notas».
 - [x] El alta de nota pide título, permite texto y hasta cinco fotos con cámara o galería; si una foto falla, el título y el texto se conservan, la nota se crea y se avisa el motivo; se puede reintentar desde el detalle.
-- [x] El detalle muestra título, texto completo con saltos y tira de fotos; sin texto no muestra la sección y sin fotos no muestra tira ni placeholder, pero sí «Agregar foto» mientras haya menos de cinco; con cinco no se ofrece.
+- [x] El detalle muestra título, texto completo con saltos y tira de fotos; sin texto no muestra la sección y sin fotos no muestra tira ni placeholder, pero sí el área de agregar mientras haya menos de cinco; con cinco no se ofrece. *(Desde T25 cada foto ya subida muestra solo «Eliminar» y el área de agregar tiene los dos botones una sola vez.)*
 - [x] Tocar una foto abre el visor existente con la lista de la nota; «Cerrar» vuelve a la nota y anterior/siguiente cambian de foto sin cerrarlo (probado a 390 px).
 - [ ] RF-37 (zoom de dos dedos): implementado reutilizando `photo-viewer.js`, pero la prueba táctil sigue pendiente en el Android real y no se marca como verificada.
 - [x] Quitar una foto pide confirmación, conserva el orden y libera cupo; borrar la nota informa cuántas fotos se pierden y vuelve a la lista.
@@ -158,6 +158,17 @@
 **RF-30 no se duplica.** La corrección se implementa en la tarea **T11 de la spec 001** (`specs/001-fichas-y-carpetas/tasks.md`), porque el componente de fotos es compartido: los mismos dos botones —«Sacar foto» y «Elegir de la galería»— se usan en prendas, variantes y notas, y duplicar la tarea dejaría dos lugares donde arreglar lo mismo. En la 004 no se agrega una tarea nueva: el alta de nota y la nota abierta se re-verifican con la prueba manual descripta en T11 (pasos 4 y 5) y con el test de contrato `backend/tests/test_frontend_photo_inputs.py`, que incluye los contextos `note-create` y `note-add`.
 
 **Alcance en esta spec:** RF-30 (dos acciones separadas al crear una nota y al agregar una foto a una nota abierta), sin cambios en el cupo de cinco (RF-27, RF-28), en la compresión (RF-29) ni en la ausencia de reemplazo de foto (RF-33). La trazabilidad de RF-30 en `spec.md` apunta a T11 de la 001. El visor de notas hereda además la corrección del visor de la 001 (T12: «Cerrar» por encima del zoom).
+
+---
+
+## Cambio de campo: solo «Eliminar» por foto y un único lugar para agregar (11/12/2026)
+
+**No se agregan tareas en la 004: RF-23, RF-26, RF-28, RF-30 y RF-33 se implementan en T24 y T25 de `specs/001-fichas-y-carpetas/tasks.md`.** El componente de fotos es compartido con prendas, conjuntos y variantes, y duplicar la tarea dejaría dos lugares donde arreglar lo mismo.
+
+- **T24 (001)** deja el contrato de fotos: dos inputs por contexto de agregar (`photo-add`, `set-create`, `variant-create`, `variant-edit`, `note-create`, `note-add`), sin `photo-replace`, y cada foto ya subida con una sola acción, «Eliminar». El test de contrato `backend/tests/test_frontend_photo_inputs.py` cubre los contextos `note-create` y `note-add`; no se duplica acá.
+- **T25 (001)** hace el cambio de interfaz de las notas y la verificación final: en el detalle, cada foto ya subida muestra solo «Eliminar» (con confirmación) y el área de agregar tiene los dos botones una sola vez, solo con menos de cinco; en el alta, al elegir cinco fotos los dos botones dejan de ofrecerse; una nota sin fotos conserva el área de agregar y una nota con cinco no ofrece agregar (RF-23, RF-26, RF-28, RF-30, RF-33).
+- **En esta spec solo queda la verificación de notas dentro de T25:** recorrido a 390 px de una nota creada con cinco, una nota abierta con cinco, una nota a la que se le quita la última foto y una nota sin fotos, más la regresión del visor (RF-34 a RF-37) y del borrado con conteo de fotos (RF-24).
+- **No cambian** el cupo de cinco (RF-27, RF-28), la compresión a 1600 px (RF-29), el visor (RF-34 a RF-37), el backend, el modelo (`note_photo` sigue con su tabla propia) ni `docs/design.md`, que ya describe este flujo y quedó aprobado el 11/12/2026.
 
 ---
 

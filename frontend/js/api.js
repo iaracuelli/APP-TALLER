@@ -320,10 +320,6 @@ export function uploadGarmentPhoto(garmentId, file) {
   return sendPhoto(`/api/garments/${garmentId}/photos`, "POST", file);
 }
 
-export function replacePhoto(photoId, file) {
-  return sendPhoto(`/api/photos/${photoId}`, "PUT", file);
-}
-
 export function deletePhoto(id, { confirm = false } = {}) {
   const query = confirm ? "?confirm=true" : "";
   return request(`/api/photos/${id}${query}`, { method: "DELETE" });

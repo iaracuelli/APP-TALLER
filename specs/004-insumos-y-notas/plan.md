@@ -2,6 +2,8 @@
 
 > Estado: aprobado. Tecnología y decisiones de implementación de la spec 004 (aprobada en `spec.md`).
 > Sigue la arquitectura de las specs 001, 002 y 003: Flask + SQLite + frontend sin frameworks ni build; la lógica vive en `backend/services/` como funciones puras y las rutas solo orquestan.
+>
+> **Cambio de fotos aprobado (11/12/2026):** el cambio de esta spec y el de la 001, junto con `docs/design.md`, quedaron aprobados por QA. No agrega tareas acá: se implementa en **T24 y T25 de `specs/001-fichas-y-carpetas/tasks.md`**, porque el componente de fotos es compartido con prendas, conjuntos y variantes. En esta spec solo queda la verificación de notas dentro de T25 (RF-23, RF-26, RF-28, RF-30 y RF-33). No cambian el modelo, el backend, la compresión, el cupo de cinco ni el visor.
 
 ## Arquitectura
 
@@ -231,12 +233,12 @@ Sigue `docs/design.md` (390 px, paleta, filas de 64 px, áreas táctiles de 44 p
 ### Notas (`#/notas` y `#/notas/<id>`)
 
 - Lista con el título y, si tiene, la miniatura de la primera foto en el orden de alta; una nota sin fotos se ve solo con su título, sin placeholder (RF-17).
-- Alta en una hoja: título (80, obligatorio), texto (2000, opcional, con saltos de línea) y hasta cinco fotos con `accept="image/*"`, que en el celular abre cámara o galería. La hoja muestra cuántas fotos se eligieron y no deja elegir más de cinco (RF-18, RF-30).
+- Alta en una hoja: título (80, obligatorio), texto (2000, opcional, con saltos de línea) y hasta cinco fotos. En el celular se ofrecen **«Sacar foto»** (input con `capture="environment"`) y **«Elegir de la galería»** (input sin `capture`, `multiple`), cada uno con su botón de 44 px; la hoja muestra cuántas fotos se eligieron y no deja elegir más de cinco. Cuando las fotos elegidas llegan a cinco, los dos botones dejan de ofrecerse (RF-18, RF-23, RF-28, RF-30).
 - Si al crear la nota una foto falla, la nota se crea igual, se cierran la hoja y se abre la nota creada con un aviso del motivo; el título y el texto no se pierden y la foto se reintenta desde el detalle (RF-31, RF-32).
-- Detalle: título, texto completo con `white-space: pre-wrap` solo si hay texto, y tira de fotos solo si hay fotos. La acción «Agregar foto» se ve siempre que haya menos de cinco, aunque no haya tira; con cinco no se ofrece (RF-23, RF-27, RF-33).
+- Detalle: título, texto completo con `white-space: pre-wrap` solo si hay texto, y tira de fotos solo si hay fotos. **Cada foto ya subida muestra solo «Eliminar»**, con confirmación; el área de agregar tiene **una sola vez** «Sacar foto» y «Elegir de la galería» y se ve siempre que haya menos de cinco, haya o no tira; con cinco no se ofrece (RF-23, RF-26, RF-27, RF-28, RF-33).
 - **«Editar» en el detalle** abre una hoja con el título y el texto **ya escritos** (mismos límites y mensajes que el alta); al confirmar guarda sin pedir confirmación y vuelve al detalle con el título y el texto nuevos, sin tocar fotos, miniatura ni lugar en la lista (RF-52, RF-57 a RF-60). La hoja de edición no ofrece fotos ni reemplazar una: las fotos se siguen agregando y quitando una por una desde el detalle (RF-58). Cerrar sin confirmar no guarda nada (RF-60).
 - Tocar una foto abre el **visor existente** (`photo-viewer.js`) con la lista de fotos de la nota y el índice tocado; «Cerrar» vuelve a la nota, anterior y siguiente recorren las fotos sin cerrarlo y el zoom de dos dedos no cambia (RF-34 a RF-37).
-- Quitar una foto pide confirmación, conserva el resto en su orden y libera el cupo; si era la última, la nota queda sin tira pero con «Agregar foto» (RF-26).
+- Quitar una foto pide confirmación, conserva el resto en su orden y libera el cupo; si era la última, la nota queda sin tira pero con el área de agregar (RF-26).
 - Borrar la nota pide la vista previa, informa cuántas fotos se pierden y, al confirmar, vuelve a la lista (RF-24).
 - Sin notas: estado vacío «Todavía no hay notas» con la acción de agregar (RF-25).
 - Ninguna pantalla muestra autor, fecha de creación, fecha de modificación ni historial; no hay acciones de reemplazar foto (RF-33, RF-42, RF-59).
@@ -264,6 +266,10 @@ Sigue `docs/design.md` (390 px, paleta, filas de 64 px, áreas táctiles de 44 p
 - **Nombres repetidos.** No se agrega unicidad a `supply.name` ni a `note.title`; dos «Elástico» y dos notas con el mismo título son filas distintas (RF-9).
 - **Borrado de nota con fotos.** La vista previa cuenta las fotos, el `DELETE` sin confirmar responde 409 con el mismo conteo y no borra nada; confirmado, se borran filas y archivos. Una nota sin fotos también pide confirmación.
 - **Foto que no pertenece a la nota.** `DELETE /api/notes/<id>/photos/<photo_id>` valida la pareja; una foto de otra nota responde 404 y no se borra.
+- **Cinco fotos en una nota.** Con cinco fotos ya subidas el área de agregar no se ofrece, y en el alta los dos botones se ocultan al llegar a cinco; ocultarlos deja la selección sin forma de corregirla sin cerrar la hoja, y se rehace abriéndola de nuevo. No se agrega un botón de quitar en el alta (RF-23, RF-28).
+- **Nota sin fotos.** No muestra tira ni placeholder, pero sí el área de agregar; al quitar la última foto vuelve a ese estado. Es el caso que más se rompe al tocar la tira y se verifica a 390 px en T25 (RF-23, RF-26).
+- **Test de contrato de fotos.** `backend/tests/test_frontend_photo_inputs.py` sigue exigiendo dos inputs por contexto de agregar (`photo-add`, `set-create`, `variant-create`, `variant-edit`, `note-create`, `note-add`) y, desde T24, que no exista `photo-replace` ni `replacePhoto`. La 004 no lo duplica: su verificación de notas es manual dentro de T25 (RF-30).
+- **Sin reemplazo de foto.** No hay `PUT` de foto de nota ni acción de reemplazo; la edición de la nota no toca las fotos. Si la interfaz de una nota mostrara dos botones de foto por tarjeta, sería un desvío de T25, no un requisito nuevo (RF-33, RF-58).
 
 ## Fuera de alcance
 

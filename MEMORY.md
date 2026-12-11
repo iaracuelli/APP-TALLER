@@ -2,7 +2,7 @@
 Memoria entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aporte.
 
 ## Estado actual
-- Specs 001 a 004 implementadas; T13–T22 verificadas en local. `pytest` **578** en verde (559 + 19 de T20; el test de corpus de T18 se ajustó a la prioridad nueva). Frontend PWA sin frameworks ni build; interfaz a 390 px y textos en español.
+- Specs 001 a 004 implementadas; T13–T25 verificadas en local. `pytest` **581** en verde (578 + 2 de T23 + 1 de contrato de T24; el test de corpus de T18 se ajustó a la prioridad nueva; T25 no agrega tests). Frontend PWA sin frameworks ni build; interfaz a 390 px y textos en español.
 - Backend: Flask + SQLite; marcas, carpetas, prendas, talles con modo, fotos, variantes, conjuntos, archivo, stock, insumos y notas.
 - Falta la prueba física en el Android real de T11/T12 y medir RNF-2/RNF-3 en Android (ver «Próximos pasos»).
 
@@ -20,8 +20,10 @@ Memoria entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aport
 - Búsqueda (003): `search.py` es puro; `normalize_text` descarta tildes/ñ/diéresis y exige todas las palabras; filtros OR dentro y AND entre; carpetas con `tree.subtree_ids`; `GET /api/search` arma un snapshot con **8 consultas fijas** y `photo`/`stock` ya calculados. Sin caché.
 - Inicio (T16): `search()` devuelve `latest` (máx. 4 no archivadas, por `id` descendente) desde los ítems ya armados, sin consultas extra. `home.js` dibuja tarjetas + Archivadas + últimas 4 sin búsqueda, y contador + vista + resultados con texto/filtros. `view-mode.js` guarda `localStorage["taller.viewMode"]`.
 - Insumos y notas (004): `supplies.py` y `notes.py` puros; `note_photo` en tabla propia, cupo de 5 independiente del de prendas, sin autor ni historial. Las notas se crean antes de procesar fotos y devuelven `photo_errors`; borrar pide confirmación.
-- Dos botones de foto (T11): cada contexto tiene un input con `capture="environment"` y otro sin `capture`; `ui.js` centraliza `photoChoiceButtons`/`bindPhotoPicker`. Visor (T12): `.viewer` con `isolation: isolate` y controles en `z-index` superior.
+- Dos botones de foto (T11): cada contexto de agregar tiene un input con `capture="environment"` y otro sin `capture`; `ui.js` centraliza `photoChoiceButtons`/`bindPhotoPicker`. Visor (T12): `.viewer` con `isolation: isolate` y controles en `z-index` superior.
+- Fotos de prenda, conjunto, variante y nota (T24/T25): `photoChoiceButtons` aparece una sola vez en el área de agregar y solo con cupo (<5); cada foto ya subida muestra solo «Eliminar»; con cinco no hay área, solo el aviso. En el alta de conjunto y de nota los dos botones se ocultan al llegar a cinco. En una variante con foto, la fila muestra «Eliminar» (foto) y «Eliminar variante»; la hoja de edición oculta cámara/galería y remite a la fila, y al quitar la foto vuelven. Se retiraron `photo-replace`, `replaceTarget` y `replacePhoto`; `PUT /api/photos/<id>` sigue en backend sin uso desde la interfaz. Contrato: solo los seis contextos de agregar y ningún `replacePhoto` en `api.js`. Notas: al quitar la última foto no hay tira ni placeholder pero sí el área de agregar.
 - Foto de variante (T19): `createVariant`/`updateVariant` son `async` y usan `readResponse(await fetch(...))` en la rama `FormData`; `resetPhotoPicker` de `ui.js` limpia inputs y «Foto elegida» desde el `finally` de alta y edición, así un fallo no deja la foto para la variante siguiente (RF-67). Prenda, conjunto y nota no cambiaron.
+- Alta de conjunto tolerante (T23): `pieceChecks` siempre devuelve un arreglo (el estado vacío es `[el("p", …)]`) y `loadPieceOptions` normaliza con `Array.isArray(data?.results)` y atrapa el fallo de red devolviendo `[]`; el texto exacto es «No hay prendas para elegir». En terceros el vacío se crea y en propia se conserva el mínimo con su mensaje exacto.
 - RNF-3 local: medición única en T18 con corpus de 500 activos y 512 JPEG reales en `uploads/` (método y cifras en `specs/001-fichas-y-carpetas/tasks.md`). Es indicativa; Android pendiente.
 
 ## Aprendizajes y errores a evitar
@@ -34,7 +36,9 @@ Memoria entre sesiones. Máximo ~50 líneas: resume o elimina lo que ya no aport
 - 004: SQLite no controla FKs sin `PRAGMA foreign_keys=ON`; los CHECK/UNIQUE sí. No dupliques el 5 de fotos ni los máximos 80/40/2000; el frontend solo espeja el cupo. No muestres fecha ni autor en Notas.
 - Stock en terceros: las filas viejas no se ven ni se editan; por eso no se puede volver a propia con al menos una fila de stock (aunque sea 0) o variantes. El rechazo usa `has_stock_rows` (bool), no el total. Los tests siembran `Stock`/`Variant`/`SetPiece` directo en la base.
 - Conjuntos: un mixto o un residuo (propio con solo piezas de terceros, o al revés) no se puede crear por API; se siembra directo en `pieza_conjunto`. `is_mixed` mira solo los tipos de las piezas, no el de la marca. En el movimiento, la pieza de un conjunto tiene prioridad sobre el rechazo de stock; el corpus de T18 se ajustó así.
+- Cargar archivos por Chrome DevTools (`upload_file`) contra el servidor Flask de desarrollo puede fallar al enviar el multipart en chunks («Invalid chunk header»); el alta con fotos se verifica por API con `curl` (Content-Length) o con el cliente de Flask, sin tocar el código de producto.
 
 ## Próximos pasos
+- No quedan tareas de las specs 001–004 en local: T25 cerró el cambio de fotos (variantes y notas) con 581 tests y la verificación a 390 px.
 - Android real: RF-21/RF-30 (cámara/galería, T11), RF-61/RF-63 (zoom, T12), RNF-2 (500 prendas), RNF-3 (500 prendas con Wi-Fi) y RF-26/RF-67 (foto de variante, T19). No marcar esos criterios antes.
 - Si aparece una regla permanente, proponerla en `AGENTS.md`.

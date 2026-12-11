@@ -28,24 +28,43 @@ import {
 let createContext = null;
 let pieceContext = null;
 
+const MAX_PHOTOS = 5;
+
+// Con cinco fotos elegidas no se ofrecen cámara ni galería (RF-21).
+function setCreatePhotoChoice(full) {
+  document.getElementById("set-create-photos-camera-pick").hidden = full;
+  document.getElementById("set-create-photos-gallery-pick").hidden = full;
+}
+
 async function loadPieceOptions(brandType) {
-  const { results } = await loadHome({ brandTypes: [brandType] });
-  return results.filter((item) => item.garment.kind === "prenda");
+  let data = null;
+  try {
+    data = await loadHome({ brandTypes: [brandType] });
+  } catch {
+    // La lista de prendas no disponible se trata como «no hay prendas» (RF-70).
+    return [];
+  }
+  const results = Array.isArray(data?.results) ? data.results : [];
+  return results.filter((item) => item.garment?.kind === "prenda");
 }
 
 function pieceLabel(item) {
-  return `${item.garment.name} — ${item.path.join(" > ")}`;
+  return `${item.garment.name} — ${(item.path || []).join(" > ")}`;
 }
 
 function pieceChecks(items) {
-  if (items.length === 0) {
-    return el("p", {
-      className: "empty-inline",
-      text: "Todavía no hay prendas para elegir.",
-    });
+  const list = Array.isArray(items) ? items : [];
+
+  if (list.length === 0) {
+    return [
+      el("p", {
+        className: "empty-inline",
+        text: "No hay prendas para elegir",
+      }),
+    ];
   }
 
-  return items.map((item) =>
+  return list.map((item) =>
     el("label", { className: "choice pick-row" }, [
       el("input", {
         attrs: { type: "checkbox", name: "piece", value: String(item.garment.id) },
@@ -53,7 +72,7 @@ function pieceChecks(items) {
       thumbnail(item.photo, `Foto de ${item.garment.name}`),
       el("span", {}, [
         el("strong", { text: item.garment.name }),
-        el("small", { text: item.path.join(" > ") }),
+        el("small", { text: (item.path || []).join(" > ") }),
       ]),
     ]),
   );
@@ -87,6 +106,7 @@ export async function openSetCreate({ snapshot, folderId, onCreated }) {
   const chosen = document.getElementById("set-create-photos-chosen");
   chosen.textContent = "";
   chosen.hidden = true;
+  setCreatePhotoChoice(false);
 
   const container = document.getElementById("set-create-pieces");
   container.replaceChildren(
@@ -308,6 +328,7 @@ for (const [buttonId, inputId, otherId] of [
       label.textContent = "";
       label.hidden = true;
     }
+    setCreatePhotoChoice(files.length >= MAX_PHOTOS);
   });
 }
 
@@ -332,7 +353,7 @@ async function saveNewSet({ withPieces }) {
     );
     return;
   }
-  if (files.length > 5) {
+  if (files.length > MAX_PHOTOS) {
     showError("set-create-error", "El máximo es cinco.");
     return;
   }

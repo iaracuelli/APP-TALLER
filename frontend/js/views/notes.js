@@ -34,6 +34,12 @@ import {
 
 const MAX_PHOTOS = 5;
 
+// Con cinco fotos elegidas no se ofrecen cámara ni galería (RF-23, RF-28).
+function setCreatePhotoChoice(full) {
+  document.getElementById("note-create-photos-camera-pick").hidden = full;
+  document.getElementById("note-create-photos-gallery-pick").hidden = full;
+}
+
 let activeToken = 0;
 let current = null;
 let createFiles = [];
@@ -153,7 +159,7 @@ function notePhotoCard(note, photo) {
       el("button", {
         className: "danger-outline",
         attrs: { type: "button" },
-        text: "Quitar",
+        text: "Eliminar",
         onClick: () => openPhotoRemove(note, photo),
       }),
     ]),
@@ -260,6 +266,7 @@ function openCreate() {
   const chosen = document.getElementById("note-create-photos-chosen");
   chosen.textContent = "";
   chosen.hidden = true;
+  setCreatePhotoChoice(false);
 
   openSheet("note-create-sheet");
   document.getElementById("note-create-title").focus();
@@ -281,13 +288,13 @@ function openEditNote() {
 
 function openPhotoRemove(note, photo) {
   confirmAction({
-    title: "Quitar foto",
-    message: `¿Quitar esta foto de «${note.title}»? Se borrará definitivamente y quedará un lugar libre.`,
-    confirmLabel: "Quitar foto",
+    title: "Eliminar foto",
+    message: `¿Eliminar esta foto de «${note.title}»? Se borrará definitivamente y quedará un lugar libre.`,
+    confirmLabel: "Eliminar foto",
     onConfirm: async () => {
       await deleteNotePhoto(note.id, photo.id, { confirm: true });
       await loadDetail(note.id);
-      toast("Se quitó la foto.");
+      toast("Se eliminó la foto.");
     },
   });
 }
@@ -339,6 +346,8 @@ function updateCreateFiles(chosen) {
   } else {
     clearError("note-create-error");
   }
+
+  setCreatePhotoChoice(createFiles.length >= MAX_PHOTOS);
 }
 
 for (const [buttonId, inputId, otherId] of [

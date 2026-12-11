@@ -1251,12 +1251,6 @@ select {
   text-align: center;
 }
 
-.photo-add small {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
 .photo-card {
   margin: 0;
   overflow: hidden;
