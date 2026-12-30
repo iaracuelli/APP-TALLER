@@ -7,3 +7,6 @@ __pycache__/
 # Fotos subidas: fuera de git, se conserva solo el marcador de la carpeta.
 uploads/*
 !uploads/.gitkeep
+
+uploads-ejemplo/
+uploads-demo/
