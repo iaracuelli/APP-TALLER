@@ -4,6 +4,7 @@
 > Cada tarea empieza por sus tests (pytest, contrato de frontend, `node --check` o casos manuales) y termina con `pytest` en verde. **Ninguna tarea se da por hecha con `pytest` en rojo.**
 > Al cerrar cada tarea se actualiza `MEMORY.md` (estado, decisiones nuevas con su porqué y errores a evitar), sin marcar como hechas las tareas siguientes.
 > Todas las tareas parten de la spec 005 aprobada y su ampliación; el plan técnico está en `specs/005-acceso-con-contrasena/plan.md`.
+> **Nota (spec 006):** RF-21 (service worker sin caché y rutas públicas sin datos) se verifica en T0/T1/T2 de `specs/006-pwa-instalable/tasks.md` (RF-7, RF-9 y RNF-3 de 006), sin duplicar tareas en 005.
 
 ---
 

@@ -1,3 +1,4 @@
+import mimetypes
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1094,6 +1095,8 @@ def create_app(config=None):
         )
 
     app = Flask(__name__, static_folder=str(FRONTEND_DIR), static_url_path="")
+    # El MIME del manifest no depende del registro del sistema operativo.
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
     app.config.from_object(Config)
     app.config.update(explicit)
     app.config["AUTH_PASSWORD"] = settings["password"]
@@ -1245,6 +1248,12 @@ def create_app(config=None):
     def add_no_store(response):
         if request.path.startswith("/api/") or request.path.startswith("/uploads/"):
             response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.after_request
+    def add_service_worker_no_cache(response):
+        if request.path == "/sw.js":
+            response.headers["Cache-Control"] = "no-cache"
         return response
 
     @app.after_request

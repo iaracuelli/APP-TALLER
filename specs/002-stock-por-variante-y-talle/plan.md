@@ -270,12 +270,12 @@ Sigue `docs/design.md` (390 px, paleta, etiquetas de estado ya definidas, áreas
 - **Cambio de marca por movimiento de prenda.** Se mira la marca de la carpeta destino y la actual: a `terceros` se rechaza si la prenda tiene stock total > 0 **o** variantes; de `terceros` a `propia` se rechaza siempre mientras tenga variantes guardadas, aunque la app las ignore (T13). Con stock 0 y sin variantes se permite, y dentro de propias se conserva todo. Un conjunto se puede mover siempre (no tiene stock propio). Solo se aplica a prendas y conjuntos: las carpetas no se mueven entre marcas (siguiente punto).
 - **Mover carpetas a otra marca: no hay nada nuevo que hacer.** `PATCH /api/folders/<id>` ya devuelve `FOLDER_OTHER_BRAND` cuando el destino es de otra marca, porque el árbol vive dentro de una marca (spec 001, RF-5 y RF-11): una carpeta **nunca** cambia de marca, con o sin stock, no existe el caso «carpeta con todo en 0 se mueve». La 002 lo documenta y lo cubre con un test de regresión en `test_folders_api.py` (carpeta con stock en su subárbol y con todo en 0: las dos veces `FOLDER_OTHER_BRAND`), sin código ni error nuevo. Habilitar el movimiento entre marcas sería un cambio de la 001, fuera de esta spec.
 - **Sin historial ni autor** (RF-26): ninguna tabla nueva guarda quién ni cuándo; el stock es el último valor guardado.
-- **Dos celulares a la vez:** gana el último guardado, celda por celda; la concurrencia real es de la spec 006.
+- **Dos celulares a la vez:** gana el último guardado, celda por celda; la concurrencia real queda fuera de alcance (spec posterior).
 - **Ficha con muchas variantes y talles.** Una prenda con 20 variantes × 8 talles son 160 celdas de 3 controles; el peso es del DOM, no de la red. La tabla scrollea sola y no lleva fotos; si a 390 px se siente lenta, la medida siguiente es dibujar solo la primera columna fija con celdas más compactas (no está en la spec; se decide con la prueba manual).
 
 ## Fuera de alcance
 
-- Chips de filtro por stock y búsqueda (spec 003), insumos y notas (spec 004), instalación PWA y dos celulares a la vez (spec 006).
+- Chips de filtro por stock y búsqueda (spec 003), insumos y notas (spec 004), instalación PWA (spec 006); dos celulares a la vez queda fuera de alcance (spec posterior).
 - Historial de stock, stock mínimo, reservas, costos y códigos de barras: la spec los deja fuera.
 - Guardado de la tabla completa, importación o exportación de cantidades.
 

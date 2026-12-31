@@ -280,7 +280,7 @@ La edición de insumos y notas está **dentro** del alcance (RF-45 a RF-60) y se
 - Buscar, filtrar u ordenar a mano insumos o notas; solo el orden de RF-43 y RF-44.
 - Archivar insumos o notas, papelera, historial, autor, fecha de compra, recordatorios, costos, proveedores, stock de insumos, exportación o compartir.
 - Cambios en la búsqueda, el stock, las etiquetas de la 002, las pantallas de marca/carpeta/Archivadas o el modelo de `foto`.
-- Instalación como app y uso compartido entre dos celulares (spec 006).
+- Instalación como app (spec 006); uso compartido entre dos celulares queda fuera de alcance (spec posterior).
 
 ## Dependencia nueva
 

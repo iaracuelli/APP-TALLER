@@ -18,7 +18,7 @@ La búsqueda tiene que ser tolerante a cómo se escribe en el celular: sin impor
 
 - **Usuaria del taller:** quien busca una prenda o revisa qué stock hay, desde un celular Android, dentro del taller.
 - Son las dos personas del taller, con el mismo nivel de acceso.
-- Esta spec asume un solo dispositivo a la vez: no contempla que dos personas busquen mientras otra edita la misma ficha. El uso compartido entre dos celulares se trata en la spec 006.
+- Esta spec asume un solo dispositivo a la vez: no contempla que dos personas busquen mientras otra edita la misma ficha. El uso compartido entre dos celulares queda fuera de alcance (spec posterior).
 
 ## Historias de usuario
 
@@ -173,7 +173,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - Filtros por tela, por rango de talles, por cantidad, por fecha o por autor.
 - Compartir o exportar los resultados.
 - Insumos y notas con fotos (spec 004).
-- Instalación como app, uso compartido entre dos celulares y edición simultánea de la misma ficha por dos personas (spec 006).
+- Instalación como app (spec 006); uso compartido entre dos celulares y edición simultánea de la misma ficha por dos personas quedan fuera de alcance (spec posterior).
 
 ## Criterios de finalización
 

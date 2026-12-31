@@ -37,7 +37,7 @@ frontend/
 docs/design.md                  # ajustes mínimos de la guía de ingreso y cierre de sesión
 ```
 
-**Qué no cambia:** rutas, datos y reglas de marcas, carpetas, prendas, conjuntos, stock, búsqueda, insumos y notas; `docs/constitution.md`; el service worker no existe todavía (spec 006).
+**Qué no cambia:** rutas, datos y reglas de marcas, carpetas, prendas, conjuntos, stock, búsqueda, insumos y notas; `docs/constitution.md`; el service worker no se agrega en esta spec 005: existe desde la spec 006 (RF-21 verificado en 006).
 
 ## Configuración
 
@@ -177,7 +177,7 @@ Un `before_request` único decide en este orden:
 1. **Origen:** si el método es inseguro, la ruta empieza con `/api/` y viene `Origin`, se exige `same_origin`; si no coincide → `403 {"error": {"code": "FORBIDDEN_ORIGIN", "message": "Origen no permitido"}}` sin ejecutar la operación.
 2. **Modo sin contraseña:** si no hay contraseña configurada, no se exige sesión y todo sigue como en las specs 001 a 004 (sin renovar nada).
 3. **Público exacto (RF-20):** sin sesión responden solo:
-   - los archivos estáticos del frontend servidos por Flask (`GET`/`HEAD` de `static` e `index`: HTML, CSS, JS y fuentes, incluidos los que dibujan pantallas; cuando existan en `frontend/`, también manifest, íconos y service worker);
+   - los archivos estáticos del frontend servidos por Flask (`GET`/`HEAD` de `static` e `index`: HTML, CSS, JS y fuentes, incluidos los que dibujan pantallas; también manifest, íconos y service worker, que existen desde la spec 006 y son públicos según RF-7, RF-9 y RNF-3);
    - `POST /api/auth/login` y `GET /api/auth/status`.
    - `GET /` con una cookie de sesión válida renueva el plazo (es una pantalla de la app); los demás archivos públicos no renuevan.
 4. **Todo lo demás exige sesión:** cualquier `/api/*` (incluido logout), `GET /uploads/<filename>` y cualquier otra ruta. Se lee la cookie `taller_session`, se calcula `token_hash` y se busca en `auth_session`; si falta, no existe o está vencida (`now >= expires_at`) → `401 {"error": {"code": "UNAUTHORIZED", "message": "No autorizado"}}` sin ejecutar la operación, sin cuerpo de archivo y sin revelar si un archivo existe. Si es válida, se renueva `expires_at` a `now + 30 días` y se guarda la sesión para el logout.
@@ -220,18 +220,18 @@ Sigue `docs/design.md` (390 px, paleta, áreas táctiles de 44 px, botones princ
 - **Huella y versionado de la contraseña.** La huella es PBKDF2-HMAC-SHA256 con sal fija y formato versionado `pbkdf2_sha256$100000$<hex>`: no es reversible, no contiene la contraseña y detecta cualquier cambio del valor exacto (incluidos espacios exteriores, mayúsculas o tildes). Si en el futuro cambia el algoritmo o las iteraciones, la huella guardada no coincidirá y el arranque borrará las sesiones: es el comportamiento seguro esperado (solo hay que volver a ingresar). Si falta la fila de `auth_state`, se descartan las sesiones existentes y se guarda la huella nueva.
 - **Sesiones copiadas.** El servidor guarda solo el hash SHA-256 del token aleatorio de 256 bits. El token viaja solo en la cookie HttpOnly; no aparece en cuerpos, mensajes ni direcciones. «Cerrar sesión» borra la fila del servidor, así una cookie copiada deja de servir; el vencimiento a los 30 días y el cambio de contraseña también la invalidan. Pasar a modo sin contraseña borra sesiones y huella, y volver a la misma contraseña no revive sesiones viejas.
 - **Rate limit en memoria.** El diccionario de intentos vive en el proceso: se reinicia al reiniciar la app y no se comparte entre varios procesos. Es suficiente para la app de dos personas en un solo proceso y evita escribir IPs o historiales en la base (RF-17). Un ataque sostenido no tiene bloqueo permanente más allá de la espera creciente, como dice la spec (fuera de alcance la fuerza bruta avanzada). Los tests usan `AUTH_CLOCK` con reloj falso y nunca esperan de verdad.
-- **Cookie Secure en HTTP local.** En producción la cookie lleva `Secure`, así que el navegador solo la enviará por HTTPS; publicación y HTTPS quedan en la spec 006. En desarrollo y tests la cookie no lleva `Secure` para que funcione sobre `http://localhost`. Los tests revisan los atributos exactos en ambos modos.
+- **Cookie Secure en HTTP local.** En producción la cookie lleva `Secure`, así que el navegador solo la enviará por HTTPS; publicación y HTTPS quedan fuera de alcance (spec posterior). En desarrollo y tests la cookie no lleva `Secure` para que funcione sobre `http://localhost`. Los tests revisan los atributos exactos en ambos modos.
 - **Reloj falso en tests.** `AUTH_CLOCK` se inyecta en `app.config` (por defecto `time.time`); el servicio puro recibe `now` explícito. Se prueban el día 29, el vencimiento a los 30 días, la espera de 5/10/20/40/60 segundos, los intentos durante la espera y el reinicio por acierto sin `sleep`. Las fechas SQLite sin zona se interpretan como UTC.
 - **Origen y CSRF.** `SameSite=Lax` cubre el envío de la cookie desde otro sitio; además se rechaza con 403 toda petición insegura a `/api/*` con `Origin` de otro host. Los clientes que no envían `Origin` (tests con cliente de Flask, herramientas) no se bloquean, pero no pueden usar la cookie de un navegador ajeno. El login también queda cubierto por el chequeo de origen.
 - **Rendimiento (RNF-6).** Cada petición protegida hace una búsqueda indexada por `token_hash` y un `UPDATE` de `expires_at`; con dos usuarios y SQLite es despreciable. Los tests de rendimiento de las specs 001 a 004 corren en modo sin contraseña y no cambian. La verificación con contraseña sobre 500 prendas queda como prueba manual de RNF-6.
-- **Service worker.** Todavía no existe; no se agrega en esta spec. Las rutas públicas quedan preparadas y RF-21 se verificará en la spec 006.
+- **Service worker.** No se agrega en esta spec 005; existe desde la spec 006 (RF-7, RF-9 y RNF-3) y RF-21 quedó verificado en 006. Las rutas públicas de esta spec lo dejan público sin sesión; el service worker de la spec 006 no usa Cache Storage ni `caches`.
 
 ## Fuera de alcance
 
 - Usuarios, roles, autoría, historial de ingresos o de sesiones.
 - Persistir los intentos fallidos en la base o compartirlos entre procesos.
 - Configurar la cantidad de proxies confiables o una cadena de proxies.
-- HTTPS y publicación en internet, instalación PWA, manifest, íconos y service worker (spec 006).
+- HTTPS y publicación en internet (fuera de alcance); instalación PWA, manifest, íconos y service worker (spec 006).
 - Cambiar la contraseña desde la interfaz; solo por variable de entorno al reiniciar o releer.
 - Recuperación de contraseña, registro, doble factor o cierre de sesión remoto de todos los dispositivos desde la interfaz.
 

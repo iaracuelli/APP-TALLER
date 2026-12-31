@@ -15,6 +15,7 @@ import { showGarmentView } from "./views/garment.js";
 import { showHomeView } from "./views/home.js";
 import { showNoteView, showNotesView } from "./views/notes.js";
 import { showSuppliesView } from "./views/supplies.js";
+import { registerServiceWorker } from "./pwa.js";
 import { errorView, newRouteToken, renderView, setShell } from "./ui.js";
 
 const GARMENT_ROUTE = /^#\/prendas\/(\d+)\/?$/;
@@ -128,6 +129,7 @@ async function handleRoute() {
 }
 
 async function start() {
+  registerServiceWorker();
   setupAuth();
   onAuthenticated(resumeAfterLogin);
   onSessionEnded(() => {

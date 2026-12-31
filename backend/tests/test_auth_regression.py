@@ -3,20 +3,17 @@
 Con datos de 001 a 004 y contraseña configurada, la API con sesión responde
 igual que en modo sin contraseña; activar, cambiar o quitar la contraseña no
 toca datos ni fotos; las tablas nuevas no cambian conteos, resultados ni
-agregan autoría o historial; sin sesión solo queda lo público; y la regla de
-archivos públicos queda preparada para el service worker de la spec 006.
+agregan autoría o historial; sin sesión solo queda lo público, incluidos los
+archivos de la PWA de la spec 006.
 """
 
-import json
 import shutil
 from pathlib import Path
 
 import pytest
 from sqlalchemy import inspect, text
 
-import backend.app as app_module
 from backend.app import create_app
-from backend.config import FRONTEND_DIR
 from backend.db import db
 from backend.models import (
     AuthSession,
@@ -572,7 +569,7 @@ def test_new_tables_add_only_access_state_and_no_authoring(tmp_path):
         dispose(application)
 
 
-# --- Público sin sesión y regla preparada para el service worker ----------
+# --- Público sin sesión y archivos de la PWA ------------------------------
 
 
 def test_public_assets_open_and_data_closed_without_session(tmp_path):
@@ -622,60 +619,41 @@ def test_public_assets_open_and_data_closed_without_session(tmp_path):
         dispose(application)
 
 
-def test_service_worker_is_absent_and_public_rule_waits_for_006(tmp_path, monkeypatch):
-    existing = {
-        path.relative_to(FRONTEND_DIR).as_posix().lower()
-        for path in FRONTEND_DIR.rglob("*")
-        if path.is_file()
-    }
-    assert not any(
-        name.endswith(("service-worker.js", "sw.js", ".webmanifest"))
-        for name in existing
-    )
-    assert not any(name.startswith("icons/") for name in existing)
+def test_public_pwa_files_open_and_data_closed_without_session(tmp_path):
+    """Los archivos públicos de la PWA cargan sin sesión y no abren datos.
 
-    # Hoy no existen: sin sesión no son públicos ni dan acceso a datos.
-    application = make_app(tmp_path, db_name="today.db", password=PASSWORD)
+    Al existir como archivos reales de `frontend/`, manifest, íconos y service
+    worker quedan públicos sin sesión, mientras la API y uploads siguen
+    respondiendo 401 «No autorizado».
+    """
+    application = make_app(tmp_path, db_name="current.db", password=PASSWORD)
     try:
+        uploads_dir = Path(application.config["UPLOAD_FOLDER"])
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        (uploads_dir / "foto.jpg").write_bytes(b"JPEG-PRIVADO")
         client = application.test_client()
-        for path in ("/service-worker.js", "/manifest.webmanifest", "/icons/icon-192.png"):
+
+        for path in (
+            "/manifest.webmanifest",
+            "/icons/icon-192.png",
+            "/icons/icon-512.png",
+            "/sw.js",
+        ):
+            response = client.get(path)
+            assert response.status_code == 200, path
+            for secret in ("Blusa Alba", "Lista de compras", "JPEG-PRIVADO"):
+                assert secret.encode("utf-8") not in response.data, (path, secret)
+
+        for path in (
+            "/api/brands",
+            "/api/search",
+            "/api/notes",
+            "/uploads/foto.jpg",
+            "/uploads/no-existe.jpg",
+        ):
             response = client.get(path)
             assert response.status_code == 401, path
             assert response.get_json() == UNAUTHORIZED_BODY
-        login(client)
-        for path in ("/service-worker.js", "/manifest.webmanifest", "/icons/icon-192.png"):
-            assert client.get(path).status_code == 404, path
+            assert b"JPEG-PRIVADO" not in response.data
     finally:
         dispose(application)
-
-    # La regla queda preparada: si en la spec 006 se agregan esos archivos al
-    # frontend, quedan públicos sin sesión y la API y uploads siguen cerrados.
-    future_frontend = tmp_path / "future_frontend"
-    shutil.copytree(FRONTEND_DIR, future_frontend)
-    (future_frontend / "manifest.webmanifest").write_text(
-        json.dumps({"name": "App del Taller"}), encoding="utf-8"
-    )
-    (future_frontend / "service-worker.js").write_text(
-        "self.addEventListener('fetch', () => {});", encoding="utf-8"
-    )
-    icons = future_frontend / "icons"
-    icons.mkdir()
-    (icons / "icon-192.png").write_bytes(b"\x89PNG\r\n\x1a\nICONO")
-    monkeypatch.setattr(app_module, "FRONTEND_DIR", future_frontend)
-
-    future = make_app(tmp_path, db_name="future.db", password=PASSWORD)
-    try:
-        client = future.test_client()
-        public = {
-            "/manifest.webmanifest": b"App del Taller",
-            "/service-worker.js": b"addEventListener",
-            "/icons/icon-192.png": b"ICONO",
-        }
-        for path, marker in public.items():
-            response = client.get(path)
-            assert response.status_code == 200, path
-            assert marker in response.data
-        assert client.get("/api/brands").status_code == 401
-        assert client.get("/uploads/foto.jpg").status_code == 401
-    finally:
-        dispose(future)
