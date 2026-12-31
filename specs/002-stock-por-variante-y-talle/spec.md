@@ -20,7 +20,7 @@ El stock es un dato que cuesta cargar, así que toda baja por borrado avisa ante
 
 - **Usuaria del taller:** quien carga y consulta el stock, desde un celular Android, dentro del taller.
 - Son las dos personas del taller, con el mismo nivel de acceso.
-- Esta spec asume un solo dispositivo a la vez: no contempla que dos personas editen el mismo stock al mismo tiempo. El uso compartido entre dos celulares se trata en la spec 005.
+- Esta spec asume un solo dispositivo a la vez: no contempla que dos personas editen el mismo stock al mismo tiempo. El uso compartido entre dos celulares se trata en la spec 006.
 
 ## Historias de usuario
 
@@ -173,7 +173,7 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 
 - Los chips de filtro por stock (Todas, Con stock, Poco, Sin stock) y la búsqueda: spec 003.
 - Insumos y notas con fotos: spec 004.
-- Instalación como app, uso compartido entre dos celulares y edición simultánea del stock por dos personas: spec 005.
+- Instalación como app, uso compartido entre dos celulares y edición simultánea del stock por dos personas: spec 006.
 - Historial o bitácora de movimientos de stock, con fecha y autor.
 - Reservas o stock comprometido para pedidos.
 - Stock mínimo por prenda y alertas automáticas de reposición.

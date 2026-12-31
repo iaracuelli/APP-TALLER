@@ -95,6 +95,51 @@ a {
   color: var(--accent);
 }
 
+/* Pantalla de ingreso */
+
+body.auth-locked .topbar,
+body.auth-locked main,
+body.auth-locked .bottom-nav {
+  display: none;
+}
+
+.login-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+}
+
+.login-card {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 360px;
+  padding: 24px 20px;
+  border: 1px solid var(--card-line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.login-card h1 {
+  font-size: 26px;
+}
+
+.login-card button[type="submit"] {
+  width: 100%;
+  min-height: 48px;
+}
+
+.logout-area {
+  margin: 24px 0 0;
+}
+
+.logout-area button {
+  width: 100%;
+  min-height: 48px;
+}
+
 /* Barra superior y navegación inferior */
 
 .topbar {
@@ -383,6 +428,7 @@ legend {
 }
 
 input[type="text"],
+input[type="password"],
 input[type="search"],
 textarea,
 select {

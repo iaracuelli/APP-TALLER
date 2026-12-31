@@ -19,4 +19,4 @@ Elegí **coordinator** con Shift+Tab y pedile, por ejemplo:
 Respondé las preguntas de una en una, aprobá la spec, el plan y las tareas, y al final pedí tres revisores en paralelo.
 
 ## 4. Orden de las specs
-001 fichas y carpetas → 002 stock → 003 búsqueda y filtros → 004 insumos y notas → 005 PWA y publicación.
+001 fichas y carpetas → 002 stock → 003 búsqueda y filtros → 004 insumos y notas → 005 acceso con contraseña → 006 PWA y publicación.

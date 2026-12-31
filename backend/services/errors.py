@@ -16,6 +16,10 @@ class Error:
         return {"error": {"code": self.code, "message": self.message}}
 
 
+UNAUTHORIZED = Error("UNAUTHORIZED", "No autorizado", 401)
+INVALID_PASSWORD = Error("INVALID_PASSWORD", "Contraseña incorrecta", 401)
+LOGIN_WAIT = Error("LOGIN_WAIT", "Esperá unos segundos.", 429)
+FORBIDDEN_ORIGIN = Error("FORBIDDEN_ORIGIN", "Origen no permitido", 403)
 NAME_REQUIRED = Error("NAME_REQUIRED", "el nombre es obligatorio")
 NAME_TOO_LONG = Error("NAME_TOO_LONG", "el nombre supera el máximo de 80 caracteres")
 DUPLICATE_NAME = Error("DUPLICATE_NAME", "ya existe un nombre con ese nombre", 409)

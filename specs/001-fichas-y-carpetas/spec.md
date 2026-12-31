@@ -28,7 +28,7 @@ En el taller se trabaja con una marca propia y con marcas de terceros. Hoy los m
 ## Usuarios / actores
 - **Usuaria del taller:** quien carga y consulta fichas, desde un celular Android, dentro del taller.
 - Son las dos personas del taller, con el mismo nivel de acceso.
-- Esta spec asume un solo dispositivo a la vez: no contempla que dos personas editen la misma ficha al mismo tiempo. El uso compartido entre dos celulares se trata en la spec 005.
+- Esta spec asume un solo dispositivo a la vez: no contempla que dos personas editen la misma ficha al mismo tiempo. El uso compartido entre dos celulares se trata en la spec 006.
 
 ## Historias de usuario
 - Como usuaria, quiero ordenar las prendas en carpetas por marca y por tipo, para encontrarlas sin buscar a mano.
@@ -229,8 +229,8 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - Cantidades de stock por variante y talle (spec 002).
 - Búsqueda y filtros (spec 003).
 - Lista de insumos y notas con fotos (spec 004).
-- Instalación como app, uso compartido entre dos celulares y edición simultánea de la misma ficha por dos personas (spec 005); esta spec asume un solo dispositivo a la vez.
-- Publicación en internet, uso sin conexión, inicio de sesión, historial de cambios y exportación a PDF.
+- Instalación como app, uso compartido entre dos celulares y edición simultánea de la misma ficha por dos personas (spec 006); esta spec asume un solo dispositivo a la vez.
+- Publicación en internet y uso sin conexión (spec 006), inicio de sesión (spec 005), historial de cambios y exportación a PDF.
 - Papelera: eliminar es definitivo y archivar solo existe para prendas (incluidos los conjuntos); las marcas y las carpetas no se archivan.
 
 ## Relación con las specs 002 y 003
@@ -410,6 +410,6 @@ Cada requisito indica su tipo: **ubicuo** (vale siempre), **evento** (se dispara
 - Cambiar de modo de talles pide una sola confirmación e informa cuánto stock se pierde, y al confirmar se borran los talles numéricos y sus etiquetas y todas las filas y cantidades del modo anterior —o la columna «Único» y su stock—: un 90 no equivale a «Único» ni al revés, así que reinterpretar la cantidad sería inventar un dato, y conservar talles ocultos haría dudar de qué tiene la prenda. Al volver a numérico la ficha queda sin talles para cargarlos de nuevo; cancelar no cambia nada (RF-66, spec 002, RF-34, RF-35). La prenda recuerda su modo al reabrir y al actualizar, porque es un dato de la ficha y no de la sesión (RF-65, RNF-3).
 - Estados vacíos con un texto en español y placeholder en la prenda sin fotos: una pantalla vacía no explica nada y una ficha sin imagen parece rota (RF-36).
 - RNF-2 pasa a ser medible: 500 prendas con fotos y las primeras 10 miniaturas en 3 segundos o menos, en el Android real del taller con Wi-Fi, ya con los datos cargados. Las "primeras 10 miniaturas" fijan qué se mide, para que la prueba se pueda repetir igual (RNF-2).
-- Una persona a la vez: esta spec asume un solo dispositivo; dos personas editando la misma ficha se trata en la spec 005 (uso compartido).
+- Una persona a la vez: esta spec asume un solo dispositivo; dos personas editando la misma ficha se trata en la spec 006 (uso compartido).
 - Toda eliminación pide confirmación, incluso la de una marca o carpeta vacía, y el aviso informa carpetas de todos los niveles, prendas, variantes y fotos, para que coincida con lo que realmente desaparece (RF-4, RF-14, RF-35).
-- No se registra autoría ni historial de cambios: son dos personas con el mismo nivel de acceso y sin inicio de sesión, así que anotar quién hizo cada cosa no aportaría y sumaría pasos al uso diario (RF-59).
+- No se registra autoría ni historial de cambios: son dos personas con el mismo nivel de acceso y sin usuarios ni autoría (spec 005), así que anotar quién hizo cada cosa no aportaría y sumaría pasos al uso diario (RF-59).

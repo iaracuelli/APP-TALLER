@@ -1,5 +1,12 @@
 // Cliente de la API: devuelve JSON y convierte los errores en textos en español.
 
+let unauthorizedHandler = null;
+
+// Aviso global cuando la API responde 401 UNAUTHORIZED (sesión vencida o ausente).
+export function onUnauthorized(handler) {
+  unauthorizedHandler = handler;
+}
+
 async function request(path, { method = "GET", body } = {}) {
   const options = { method, headers: { Accept: "application/json" } };
   if (body !== undefined) {
@@ -19,7 +26,15 @@ async function readResponse(response) {
     );
     error.code = data?.error?.code;
     error.counts = data?.counts;
+    error.seconds = data?.seconds;
     error.status = response.status;
+    if (
+      response.status === 401 &&
+      error.code === "UNAUTHORIZED" &&
+      unauthorizedHandler
+    ) {
+      unauthorizedHandler();
+    }
     throw error;
   }
 
@@ -36,6 +51,18 @@ async function sendPhoto(path, method, file) {
       body,
     }),
   );
+}
+
+export function authStatus() {
+  return request("/api/auth/status");
+}
+
+export function login(password) {
+  return request("/api/auth/login", { method: "POST", body: { password } });
+}
+
+export function logout() {
+  return request("/api/auth/logout", { method: "POST" });
 }
 
 export function listBrands() {

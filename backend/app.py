@@ -1,13 +1,24 @@
-from datetime import timezone
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, current_app, jsonify, request, send_from_directory
+from flask import (
+    Flask,
+    current_app,
+    g,
+    jsonify,
+    request,
+    send_from_directory,
+)
 from sqlalchemy import or_, text
 from sqlalchemy.exc import IntegrityError
+from werkzeug.security import safe_join
 
-from backend.config import FRONTEND_DIR, Config
+from backend.config import FRONTEND_DIR, Config, auth_settings
 from backend.db import db
 from backend.models import (  # noqa: F401  (registra las tablas)
+    AuthSession,
+    AuthState,
     Brand,
     Folder,
     Garment,
@@ -21,6 +32,7 @@ from backend.models import (  # noqa: F401  (registra las tablas)
     Variant,
 )
 from backend.services import (
+    auth,
     errors,
     images,
     names,
@@ -36,6 +48,8 @@ from backend.services import (
 
 BRAND_TYPES = {"propia", "terceros"}
 FOLDER_PAGE_SIZE = 24
+SESSION_COOKIE = "taller_session"
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 def _brand_json(brand: Brand) -> dict:
@@ -1037,12 +1051,54 @@ def _migrate_schema():
         )
 
 
+def _init_auth_state():
+    """Mantiene coherentes la huella de la contraseña y las sesiones (RF-16).
+
+    Con contraseña: crea la huella si falta (descartando sesiones huérfanas),
+    borra todas las sesiones si cambió y las conserva si coincide. Sin
+    contraseña: descarta sesiones y huella. Debe correr tras `create_all`.
+    """
+    password = current_app.config.get("AUTH_PASSWORD")
+    state = db.session.get(AuthState, 1)
+    if auth.is_password_mode(password):
+        fingerprint = auth.password_fingerprint(password)
+        if state is None:
+            AuthSession.query.delete()
+            db.session.add(AuthState(id=1, password_fingerprint=fingerprint))
+            db.session.commit()
+        elif state.password_fingerprint != fingerprint:
+            AuthSession.query.delete()
+            state.password_fingerprint = fingerprint
+            db.session.commit()
+        return
+
+    AuthSession.query.delete()
+    if state is not None:
+        db.session.delete(state)
+    db.session.commit()
+
+
 def create_app(config=None):
     """Crea la app Flask con la base, la carpeta de subidas y el frontend."""
+    explicit = dict(config or {})
+    overrides = {
+        key: explicit[key]
+        for key in ("AUTH_PASSWORD", "AUTH_PRODUCTION", "AUTH_IP_HEADER")
+        if key in explicit
+    }
+    settings = auth_settings(overrides=overrides)
+    if settings["production"] and not auth.is_password_mode(settings["password"]):
+        raise RuntimeError(
+            "Error de configuración: en modo producción la variable de entorno "
+            "TALLER_PASSWORD es obligatoria y no puede estar vacía."
+        )
+
     app = Flask(__name__, static_folder=str(FRONTEND_DIR), static_url_path="")
     app.config.from_object(Config)
-    if config:
-        app.config.update(config)
+    app.config.update(explicit)
+    app.config["AUTH_PASSWORD"] = settings["password"]
+    app.config["AUTH_PRODUCTION"] = settings["production"]
+    app.config["AUTH_IP_HEADER"] = settings["ip_header"]
 
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
 
@@ -1052,6 +1108,7 @@ def create_app(config=None):
         # tablas que falten. Ninguna de las dos borra datos existentes.
         _migrate_schema()
         db.create_all()
+        _init_auth_state()
 
     @app.errorhandler(405)
     def api_method_not_allowed(error):
@@ -1069,6 +1126,208 @@ def create_app(config=None):
                 404,
             )
         return error
+
+    app.extensions["auth_attempts"] = {}
+
+    def _now():
+        clock = app.config.get("AUTH_CLOCK") or time.time
+        return clock()
+
+    def _from_epoch(epoch):
+        return datetime.fromtimestamp(epoch, tz=timezone.utc)
+
+    def _as_utc(value):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def _lookup_session(now):
+        token = request.cookies.get(SESSION_COOKIE)
+        if not token:
+            return None, None
+        row = AuthSession.query.filter_by(
+            token_hash=auth.token_hash(token)
+        ).first()
+        if row is None:
+            return None, None
+        expires_at = _as_utc(row.expires_at).timestamp()
+        if not auth.session_is_valid(expires_at, now):
+            return None, row
+        return row, None
+
+    def _renew_session(session_row, now):
+        session_row.expires_at = _from_epoch(auth.renewed_expiry(now))
+        db.session.commit()
+
+    def _drop_session(session_row):
+        db.session.delete(session_row)
+        db.session.commit()
+
+    def _client_ip():
+        configured = app.config.get("AUTH_IP_HEADER")
+        header_value = None
+        if configured:
+            header_value = request.headers.get(configured)
+        return auth.client_ip(request.remote_addr, configured, header_value)
+
+    def _is_public_static():
+        if request.method not in {"GET", "HEAD"} or request.endpoint != "static":
+            return False
+        filename = (request.view_args or {}).get("filename")
+        if not filename:
+            return False
+        path = safe_join(str(FRONTEND_DIR), filename)
+        return path is not None and Path(path).is_file()
+
+    def _session_cookie(response, token):
+        response.set_cookie(
+            SESSION_COOKIE,
+            token,
+            max_age=auth.SESSION_DURATION,
+            path="/",
+            httponly=True,
+            samesite="Lax",
+            secure=bool(app.config.get("AUTH_PRODUCTION")),
+        )
+
+    def _clear_session_cookie(response):
+        response.delete_cookie(
+            SESSION_COOKIE,
+            path="/",
+            httponly=True,
+            samesite="Lax",
+            secure=bool(app.config.get("AUTH_PRODUCTION")),
+        )
+
+    @app.before_request
+    def require_auth():
+        method = request.method.upper()
+        path = request.path
+
+        if method in UNSAFE_METHODS and path.startswith("/api/"):
+            origin = request.headers.get("Origin")
+            if not auth.same_origin(origin, request.host):
+                return _error_response(errors.FORBIDDEN_ORIGIN)
+
+        password = app.config.get("AUTH_PASSWORD")
+        if not auth.is_password_mode(password):
+            return None
+
+        if method == "POST" and path == "/api/auth/login":
+            return None
+        if method == "GET" and path == "/api/auth/status":
+            return None
+        if _is_public_static():
+            return None
+
+        now = _now()
+        if method in {"GET", "HEAD"} and path == "/":
+            row, expired = _lookup_session(now)
+            if row is not None:
+                _renew_session(row, now)
+                g.auth_renewed_token = request.cookies.get(SESSION_COOKIE)
+            elif expired is not None:
+                _drop_session(expired)
+            return None
+
+        row, expired = _lookup_session(now)
+        if row is None:
+            if expired is not None:
+                _drop_session(expired)
+            return _error_response(errors.UNAUTHORIZED)
+        if not (method == "POST" and path == "/api/auth/logout"):
+            _renew_session(row, now)
+            g.auth_renewed_token = request.cookies.get(SESSION_COOKIE)
+        g.auth_session = row
+        return None
+
+    @app.after_request
+    def add_no_store(response):
+        if request.path.startswith("/api/") or request.path.startswith("/uploads/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.after_request
+    def refresh_session_cookie(response):
+        """Reemite la cookie al renovar el plazo para que el navegador no la borre a los 30 días."""
+        token = getattr(g, "auth_renewed_token", None)
+        if token and response.status_code not in {401, 403, 429}:
+            _session_cookie(response, token)
+        return response
+
+    @app.get("/api/auth/status")
+    def auth_status():
+        password = app.config.get("AUTH_PASSWORD")
+        if not auth.is_password_mode(password):
+            return jsonify({"password_required": False, "authenticated": True})
+        now = _now()
+        row, _expired = _lookup_session(now)
+        return jsonify(
+            {
+                "password_required": True,
+                "authenticated": row is not None,
+            }
+        )
+
+    @app.post("/api/auth/login")
+    def login():
+        password = app.config.get("AUTH_PASSWORD")
+        if not auth.is_password_mode(password):
+            return jsonify({"authenticated": True})
+
+        now = _now()
+        ip = _client_ip()
+        attempts = app.extensions["auth_attempts"]
+        remaining = auth.wait_remaining(attempts, ip, now)
+        if remaining > 0:
+            return (
+                jsonify(
+                    {
+                        "error": {
+                            "code": errors.LOGIN_WAIT.code,
+                            "message": auth.wait_message(remaining),
+                        },
+                        "seconds": remaining,
+                    }
+                ),
+                errors.LOGIN_WAIT.status,
+            )
+        auth.clear_expired_wait(attempts, ip, now)
+
+        payload = request.get_json(silent=True)
+        provided = payload.get("password") if isinstance(payload, dict) else None
+        if not isinstance(provided, str) or provided == "":
+            return _error_response(errors.INVALID_PASSWORD)
+        if not auth.check_password(provided, password):
+            auth.record_failure(attempts, ip, now)
+            return _error_response(errors.INVALID_PASSWORD)
+
+        auth.record_success(attempts, ip)
+        token = auth.new_token()
+        db.session.add(
+            AuthSession(
+                token_hash=auth.token_hash(token),
+                created_at=_from_epoch(now),
+                expires_at=_from_epoch(auth.session_expiry(now)),
+            )
+        )
+        db.session.commit()
+        response = jsonify({"authenticated": True})
+        _session_cookie(response, token)
+        return response
+
+    @app.post("/api/auth/logout")
+    def logout():
+        password = app.config.get("AUTH_PASSWORD")
+        if not auth.is_password_mode(password):
+            return jsonify({"logged_out": True})
+        session_row = getattr(g, "auth_session", None)
+        if session_row is not None:
+            db.session.delete(session_row)
+            db.session.commit()
+        response = jsonify({"logged_out": True})
+        _clear_session_cookie(response)
+        return response
 
     @app.get("/")
     def index():

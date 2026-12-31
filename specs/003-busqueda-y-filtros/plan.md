@@ -250,7 +250,7 @@ RNF-3: 500 prendas no archivadas con fotos repartidas entre todas las marcas y c
 - Elegir el criterio de orden, búsquedas guardadas o recientes, sugerencias, búsqueda difusa, operadores, resaltado, búsqueda por voz/foto/código.
 - Buscador o filtros en Archivadas, en una marca o en una carpeta: viven solo en Inicio.
 - Filtros por tela, rango de talles, cantidad, fecha o autor; compartir o exportar resultados.
-- Insumos y notas (spec 004); instalación, dos celulares y edición simultánea (spec 005).
+- Insumos y notas (spec 004); instalación, dos celulares y edición simultánea (spec 006).
 - Cambios de modelo de datos, de las etiquetas de la spec 002 y de las pantallas de marca, carpeta y Archivadas.
 
 ## Dependencia nueva

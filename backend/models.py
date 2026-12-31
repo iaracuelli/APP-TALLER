@@ -262,3 +262,29 @@ class NotePhoto(db.Model):
     __table_args__ = (
         db.CheckConstraint("position >= 1", name="ck_note_photo_position"),
     )
+
+
+class AuthSession(db.Model):
+    """Sesión del servidor: solo guarda el hash del token (RF-13, RF-17)."""
+
+    __tablename__ = "auth_session"
+
+    id = db.Column(db.Integer, primary_key=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    created_at = db.Column(
+        db.DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
+class AuthState(db.Model):
+    """Estado de una fila con la huella derivada de la contraseña (RF-1, RF-16)."""
+
+    __tablename__ = "auth_state"
+
+    id = db.Column(db.Integer, primary_key=True)
+    password_fingerprint = db.Column(db.String(128), nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint("id = 1", name="ck_auth_state_id"),
+    )

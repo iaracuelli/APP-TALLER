@@ -352,7 +352,7 @@ Solo frontend: no hay ruta, tabla, columna ni migración nuevas; no cambian el c
 ## Fuera de alcance
 
 - Stock por variante y talle (spec 002), búsqueda y filtros (spec 003), insumos y notas (spec 004).
-- Instalación como app, service worker, uso sin conexión, dos celulares a la vez, inicio de sesión, historial y exportación (spec 005).
+- Instalación como app, service worker, uso sin conexión, dos celulares a la vez, historial y exportación (spec 006); inicio de sesión (spec 005).
 - Papelera: eliminar es definitivo; archivar solo existe para prendas y conjuntos (RF-51).
 
 ## Dependencia nueva

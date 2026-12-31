@@ -211,6 +211,10 @@ export function setShell({ title, back = null, active = null }) {
 }
 
 export function renderView(...nodes) {
+  // Mientras se muestra el ingreso no se dibuja ninguna pantalla de la app.
+  if (document.body.classList.contains("auth-locked")) {
+    return;
+  }
   const app = document.getElementById("app");
   app.replaceChildren(...nodes.filter(Boolean));
   window.scrollTo(0, 0);

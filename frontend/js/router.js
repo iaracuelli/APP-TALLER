@@ -1,5 +1,13 @@
 // Router por hash: Inicio, Marcas, marca, carpeta, ficha, Insumos y Notas.
 
+import {
+  isLocked,
+  loadAuthStatus,
+  onAuthenticated,
+  onSessionEnded,
+  setupAuth,
+  showLoginScreen,
+} from "./auth.js";
 import { showArchivedView } from "./views/archived.js";
 import { showBrandsView } from "./views/brands.js";
 import { showBrandView, showFolderView } from "./views/folders.js";
@@ -14,11 +22,36 @@ const FOLDER_ROUTE = /^#\/marcas\/(\d+)\/carpeta\/(\d+)\/?$/;
 const BRAND_ROUTE = /^#\/marcas\/(\d+)\/?$/;
 const NOTE_ROUTE = /^#\/notas\/(\d+)\/?$/;
 
-if (!window.location.hash) {
-  window.history.replaceState(null, "", "#/");
+let authReady = false;
+let showingLogin = false;
+let requestedRoute = null;
+
+function rememberRequestedRoute() {
+  requestedRoute = window.location.hash || "#/";
 }
 
-async function handleRoute() {
+function enterLogin() {
+  rememberRequestedRoute();
+  if (showingLogin && !document.getElementById("login-screen").hidden) {
+    return;
+  }
+  showingLogin = true;
+  showLoginScreen();
+}
+
+async function resumeAfterLogin() {
+  showingLogin = false;
+  const target = requestedRoute || "#/";
+  requestedRoute = null;
+  const current = window.location.hash || "#/";
+  if (current !== target) {
+    window.location.hash = target;
+    return;
+  }
+  await handleRoute();
+}
+
+async function renderRoute() {
   const token = newRouteToken();
   const hash = window.location.hash || "#/";
   let match = hash.match(GARMENT_ROUTE);
@@ -82,5 +115,34 @@ async function handleRoute() {
   }
 }
 
+async function handleRoute() {
+  if (!authReady) {
+    return;
+  }
+  if (isLocked()) {
+    enterLogin();
+    return;
+  }
+  showingLogin = false;
+  await renderRoute();
+}
+
+async function start() {
+  setupAuth();
+  onAuthenticated(resumeAfterLogin);
+  onSessionEnded(() => {
+    showingLogin = true;
+    rememberRequestedRoute();
+  });
+
+  if (!window.location.hash) {
+    window.history.replaceState(null, "", "#/");
+  }
+
+  await loadAuthStatus();
+  authReady = true;
+  await handleRoute();
+}
+
 window.addEventListener("hashchange", handleRoute);
-handleRoute();
+start();

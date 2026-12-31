@@ -1,5 +1,6 @@
 // Inicio: buscador y filtros; sin búsqueda, tarjetas de marcas, Archivadas y últimas 4.
 
+import { isAuthenticated, isPasswordMode, logout } from "../auth.js";
 import { loadHome } from "../data.js";
 import {
   activeFilterCount,
@@ -20,6 +21,7 @@ import {
   stockTag,
   tag,
   thumbnail,
+  toast,
 } from "../ui.js";
 import {
   getViewMode,
@@ -386,6 +388,28 @@ function openFilters() {
   openFiltersSheet(filters, options || {}, applyDraft);
 }
 
+async function handleLogout() {
+  try {
+    await logout();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function logoutArea() {
+  if (!isPasswordMode() || !isAuthenticated()) {
+    return null;
+  }
+  return el("div", { className: "logout-area" }, [
+    el("button", {
+      className: "secondary",
+      attrs: { type: "button" },
+      text: "Cerrar sesión",
+      onClick: handleLogout,
+    }),
+  ]);
+}
+
 function buildHome() {
   const input = el("input", {
     attrs: {
@@ -479,7 +503,7 @@ function buildHome() {
   };
 
   updateChrome();
-  return [searchRow, chips, defaultArea, summary, viewModeBar, results];
+  return [searchRow, chips, defaultArea, summary, viewModeBar, results, logoutArea()];
 }
 
 export async function showHomeView(token) {
